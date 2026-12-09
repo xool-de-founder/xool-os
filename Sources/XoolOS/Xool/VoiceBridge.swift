@@ -3,6 +3,24 @@ import AppKit
 import AVFoundation
 import Combine
 
+/// How long the voice waits after you stop talking before it answers (the base; see `dialog.end_wait` in the sidecar).
+enum VoiceWait: String, CaseIterable {
+    case short, normal, long
+
+    var seconds: Double {
+        switch self {
+        case .short: return 0.6
+        case .normal: return 0.9
+        case .long: return 1.3
+        }
+    }
+
+    var title: String { rawValue.capitalized }
+
+    static let key = "xool.voice.wait"
+    static var current: VoiceWait { VoiceWait(rawValue: Store.settings.string(forKey: key) ?? "") ?? .normal }
+}
+
 /// What the voice is doing right now.
 enum VoiceState: Equatable { case idle, listening, thinking, speaking }
 
@@ -28,13 +46,14 @@ final class VoiceBridge: ObservableObject {
     static let bargeKey = "xool.voice.bargeIn"
     static let languageKey = "xool.voice.language"
     static let sessionKey = "xool.voice.session"
-    static let pauseKey = "xool.voice.pause"
+    static let waitKey = VoiceWait.key
     static let wakeKey = "xool.voice.wake"
     static let readAloudKey = "xool.voice.readAloud"
     static let autoLiveKey = "xool.voice.autoLive"
 
-    /// How long a quiet moment ends your sentence, in seconds.
-    static var pause: Double { let v = Store.settings.double(forKey: pauseKey); return v > 0 ? v : 0.5 }
+    /// How long a quiet moment ends a finished sentence, in seconds. The sidecar waits twice as long when the sentence
+    /// is still open ("… und", "äh") and a little less after a clear question (docs/PLAN.md, Phase 11 B).
+    static var pause: Double { VoiceWait.current.seconds }
 
     /// What you speak: the Mac's first language, German until you say otherwise.
     static var language: String {
@@ -60,8 +79,9 @@ final class VoiceBridge: ObservableObject {
     @Published var sessionSeconds: Double {
         didSet { Store.settings.set(sessionSeconds, forKey: Self.sessionKey) }
     }
-    @Published var pauseSeconds: Double {
-        didSet { Store.settings.set(pauseSeconds, forKey: Self.pauseKey); if handsFree { engine?.listen(.vad, bargeIn: bargeIn) } }
+    /// "Wait before answering": Short / Normal / Long.
+    @Published var wait: VoiceWait {
+        didSet { Store.settings.set(wait.rawValue, forKey: Self.waitKey); if handsFree { engine?.listen(.vad, bargeIn: bargeIn) } }
     }
     /// "Hey Jarvis" wakes him (openWakeWord, installed on request).
     @Published var wakeWord: Bool {
@@ -115,7 +135,7 @@ final class VoiceBridge: ObservableObject {
         key = Store.settings.string(forKey: Self.keyKey) ?? "fn"
         bargeIn = Store.settings.object(forKey: Self.bargeKey) as? Bool ?? true
         sessionSeconds = Store.settings.object(forKey: Self.sessionKey) as? Double ?? 20
-        pauseSeconds = Self.pause
+        wait = VoiceWait.current
         wakeWord = Store.settings.bool(forKey: Self.wakeKey)
         readAloud = Store.settings.object(forKey: Self.readAloudKey) as? Bool ?? true
         autoLive = Store.settings.object(forKey: Self.autoLiveKey) as? Bool ?? true
@@ -468,6 +488,7 @@ final class VoiceBridge: ObservableObject {
         guard conversing || handsFree else { return }
         conversing = false
         handsFree = false
+        checkAddressee = false
         partial = nil
         hearing = false
         sessionUntil = .distantPast
@@ -506,6 +527,8 @@ final class VoiceBridge: ObservableObject {
     private var sessionUntil = Date.distantPast
     /// A turn you started yourself (key, button, dictation): no need to ask whom you meant.
     private var pttPending = false
+    /// Tests: ask "was that meant for him?" even in Live (the Phase 9 test of a sentence for somebody else).
+    private var checkAddressee = false
     private var wokeAt = Date.distantPast
 
     var sessionOpen: Bool { Date() < sessionUntil }
@@ -551,7 +574,8 @@ final class VoiceBridge: ObservableObject {
                 state = .listening
                 lastActivity = Date()
             }
-        case .bargeIn:
+        case .bargeIn(let said):
+            if !said.isEmpty { Self.log("talked over: \(said)") }
             partial = nil
             if let s = session { ChatRuntime.shared.stop(s.thread) }
             session = nil
@@ -561,10 +585,14 @@ final class VoiceBridge: ObservableObject {
             if on { state = .speaking }
         case .idle:
             if session?.finished ?? true {
-                if let done = session, done.sentAny { if done.closing { sessionUntil = .distantPast } else { openSession() } }
+                let done = session
+                if let done, done.sentAny { if done.closing { sessionUntil = .distantPast } else { openSession() } }
+                if let done, done.sentAny { Self.log("answer finished \(Int(Date().timeIntervalSince(done.started) * 1000)) ms after the question was heard") }
                 session = nil
                 if state == .speaking || state == .thinking { state = handsFree ? .listening : .idle }
-                afterAnswer()
+                // Only the end of an answer starts the thinking ahead. The end of the "By the way …" offer (or of a
+                // bridge phrase) did too, which made the voice speak up again every ~45 s: the Phase 10 riddle.
+                if done?.sentAny == true { afterAnswer() }
             }
         case .bridge: break
         case .error(let text, let mic, let fatal):
@@ -599,7 +627,11 @@ final class VoiceBridge: ObservableObject {
         guard !text.isEmpty else { state = handsFree ? .listening : .idle; return }
         let explicit = pttPending || !handsFree
         pttPending = false
-        if explicit || info.named || Date().timeIntervalSince(wokeAt) < 12 {
+        // Live in the agent's own thread: everything is meant for him, no need to ask who was meant.
+        let ownThread = conversing && !checkAddressee
+        if explicit || info.named || ownThread || Date().timeIntervalSince(wokeAt) < 12 {
+            if ownThread, !explicit, !info.named { Self.log("addressee check skipped (Live in his own thread)") }
+            Self.log("heard (stt \(info.ms) ms, \(info.afterEnd) ms after the end, waited \(String(format: "%g", info.wait)) s): \(text.prefix(80))")
             accept(text, info, thread)
             return
         }
@@ -622,7 +654,7 @@ final class VoiceBridge: ObservableObject {
     }
 
     /// The sentence is for Jarvis: bridge phrase, then the answer, read aloud as it is written.
-    private func accept(_ text: String, _ info: Heard, _ thread: UUID, bridging: Bool = true) {
+    private func accept(_ text: String, _ info: Heard, _ thread: UUID, bridging: Bool = true, attachments: [Attachment] = []) {
         lastActivity = Date()
         openSession()
         let now = Date()
@@ -631,7 +663,7 @@ final class VoiceBridge: ObservableObject {
         notes[thread] = nil
         // The instant judgement says whether the model's own knowledge is enough or tools are needed.
         let decision = info.route.isEmpty ? nil : Decision(needsTools: info.tools, preferCloud: false, decided: true)
-        ChatRuntime.shared.send(text, in: thread, decision: decision, spoken: true)
+        ChatRuntime.shared.send(text, in: thread, decision: decision, spoken: true, attachments: attachments)
         guard let last = AgentStore.shared.thread(thread)?.messages.last, last.role == .assistant else { state = .idle; return }
         var s = Session(thread: thread, message: last.id)
         s.kind = info.kind.isEmpty ? "erzaehlung" : info.kind
@@ -664,17 +696,17 @@ final class VoiceBridge: ObservableObject {
 
     /// A message typed to an agent. With Live on (and "Read replies aloud") the answer is spoken too: sentence by
     /// sentence, without markdown, as for a spoken question.
-    func typed(_ text: String, in thread: UUID) {
+    func typed(_ text: String, in thread: UUID, attachments: [Attachment] = []) {
         let chat = ChatRuntime.shared
         let isJarvis = AgentStore.shared.thread(thread)?.agentID == AgentStore.shared.jarvis.id
         guard readAloud, isJarvis, conversing || handsFree, engine != nil, !chat.thinking.contains(thread) else {
-            chat.send(text, in: thread)
+            chat.send(text, in: thread, attachments: attachments)
             return
         }
         interrupt()
         target = thread
         Self.log("typed message, the answer will be spoken")
-        accept(text.trimmingCharacters(in: .whitespacesAndNewlines), Heard(), thread, bridging: false)
+        accept(text.trimmingCharacters(in: .whitespacesAndNewlines), Heard(), thread, bridging: false, attachments: attachments)
     }
 
     /// How a spoken answer is written: for the ear, in the user's language.
@@ -706,7 +738,8 @@ final class VoiceBridge: ObservableObject {
     private func pump() {
         guard var s = session, let engine, let thread = AgentStore.shared.thread(s.thread),
               let message = thread.messages.first(where: { $0.id == s.message }) else { return }
-        let text = message.text
+        // The answer buttons on the last line ([[Yes | No]]) are for the eyes, never read out.
+        let text = ChipParser.speakable(message.text)
         if text.count > s.consumed {
             let fresh = String(text.dropFirst(s.consumed))
             s.consumed = text.count
@@ -716,7 +749,7 @@ final class VoiceBridge: ObservableObject {
                 if !s.sentAny {
                     let took = Date().timeIntervalSince(s.started)
                     firstSentenceAverage = firstSentenceAverage == 0 ? took : firstSentenceAverage * 0.6 + took * 0.4
-                    Self.log("first sentence after \(Int(took * 1000)) ms (\(s.route.isEmpty ? "?" : s.route))")
+                    Self.log("first sentence after \(Int(took * 1000)) ms (\(s.route.isEmpty ? "?" : s.route), \(message.model ?? "?"))")
                 }
                 engine.say(piece, first: !s.sentAny)
                 s.sentAny = true
@@ -737,6 +770,8 @@ final class VoiceBridge: ObservableObject {
                 // Stopped by you: silence. Anything else that left nothing to read (an error the thread
                 // shows): a spoken apology, never silence after a spoken question.
                 if let failed = message.failed, failed != "Stopped." {
+                    // Every spoken line in the log (Phase 11: lines without a "say:" made the 45-s riddle hard to read).
+                    Self.log("say (the answer failed: \(failed)): \(Self.apology)")
                     engine.say(Self.apology, first: true)
                     s.sentAny = true
                 } else {
@@ -771,6 +806,7 @@ final class VoiceBridge: ObservableObject {
             let since = self.lastActivity
             try? await Task.sleep(nanoseconds: 40_000_000_000)
             guard !Task.isCancelled, self.lastActivity == since, self.state == .listening, self.session == nil else { return }
+            Self.log("offering (after a quiet): \(line)")
             self.engine?.say(line, first: true)
             self.lastActivity = Date()
         }
@@ -794,6 +830,7 @@ final class VoiceBridge: ObservableObject {
         guard let thread = pickThread(), let engine = ensureEngine() else { return }
         forcedJarvis = false
         target = thread
+        checkAddressee = true
         handsFree = true
         conversing = true
         pttPending = false
@@ -834,7 +871,11 @@ enum Thinker {
         guard let choice = DecisionModel.model(), let provider = choice.aiProvider, provider != .thisMac,
               let messages = AgentStore.shared.thread(thread)?.messages.suffix(8), !messages.isEmpty else { return (nil, nil) }
         let convo = messages.filter { !$0.text.isEmpty }.map { ($0.role == .user ? "Person: " : "Assistant: ") + String($0.text.prefix(400)) }.joined(separator: "\n")
-        let stream = AIClient.shared.stream(provider, model: choice.model, system: system, messages: [AIMessage(role: .user, text: convo)], key: nil)
+        // The spoken language by name: "the language of the conversation" alone gave English offers in a German talk.
+        let code = String(VoiceBridge.language.split(separator: "-").first ?? "de")
+        let spoken = Locale(identifier: "en").localizedString(forLanguageCode: code) ?? code
+        let rules = system + " Write the SUGGESTION line in \(spoken), plain text without Markdown."
+        let stream = AIClient.shared.stream(provider, model: choice.model, system: rules, messages: [AIMessage(role: .user, text: convo)], key: nil)
         let reading = Task { () -> String in
             var said = ""
             do { for try await piece in stream { said += piece; if said.count > 900 { break } } } catch { return "" }
@@ -849,10 +890,16 @@ enum Thinker {
         var notes = text, suggestion: String?
         if let range = text.range(of: "SUGGESTION:") {
             notes = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-            let line = String(text[range.upperBound...]).split(separator: "\n").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            let line = spokenLine(String(text[range.upperBound...]).split(separator: "\n").first.map(String.init) ?? "")
             if !["", "-", "–"].contains(line) { suggestion = line }
         }
         return (notes.isEmpty ? nil : notes, suggestion)
+    }
+
+    /// The suggestion as it is said: no Markdown marks around it ("**SUGGESTION:** …" leaves "**" behind), no quotes.
+    static func spokenLine(_ raw: String) -> String {
+        raw.replacingOccurrences(of: #"[*_`#]+"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"„“”'")))
     }
 }
 

@@ -114,7 +114,9 @@ final class AgentRuntime {
         }
         if let extra = chat.extra[threadID] { system += "\n\n" + extra }
         let specs = AgentTools.specs(skills: skills, delegates: agent.isMain ? store.assistants + store.further : [])
-        var turns: [AgentTurn] = history.map { $0.role == .user ? .user($0.text) : .assistant($0.text, []) }
+        var turns: [AgentTurn] = history.map {
+            $0.role == .user ? ($0.images.isEmpty ? .user($0.text) : .picture($0.text, $0.images)) : .assistant($0.text, [])
+        }
 
         var nudged = false
         for _ in 0..<Self.rounds {

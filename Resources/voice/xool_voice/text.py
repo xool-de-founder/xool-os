@@ -10,6 +10,7 @@ _EMOJI = re.compile(
 _URL = re.compile(r"https?://\S+")
 _MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.S)
+_CHIPS = re.compile(r"\[\[[^\]]*\]\]?")
 
 
 _UNITS = [
@@ -34,6 +35,7 @@ def _speakable(text: str) -> str:
 def clean_for_speech(text: str) -> str:
     """Remove things a voice should not read aloud (markdown, emoji, links)."""
     text = _THINK_BLOCK.sub(" ", text)
+    text = _CHIPS.sub(" ", text)  # the answer buttons on the last line of a question: [[Yes | No]]
     text = _MD_LINK.sub(r"\1", text)
     text = _URL.sub(" Link ", text)
     text = _EMOJI.sub(" ", text)

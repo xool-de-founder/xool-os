@@ -63,6 +63,10 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var date = Date()
     /// What the agent did on the way to this answer.
     var steps: [AgentStep]?
+    /// Pictures and files sent with a user message.
+    var attachments: [Attachment]?
+    /// A quiet line under an answer ("This model can't see pictures, so the text in it was read").
+    var note: String?
 }
 
 struct ChatThread: Identifiable, Codable, Equatable {

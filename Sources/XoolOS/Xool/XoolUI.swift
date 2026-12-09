@@ -137,6 +137,27 @@ extension XoolUI {
             case "typed" where Store.testing || getenv("XOOL_PROFILE") != nil:
                 let k = (pieces.count > 1 ? pieces[1] : "").split(separator: "|", maxSplits: 1).map(String.init)
                 if k.count == 2 { DispatchQueue.main.asyncAfter(deadline: .now() + (Double(k[0]) ?? 5)) { [weak self] in if let id = self?.front { VoiceBridge.shared.typed(k[1], in: id) } } }
+            // Test and profile runs only: `sendfile:<seconds>|<path>|<text>` sends a picture or file with a message after a while.
+            case "sendfile" where Store.testing || getenv("XOOL_PROFILE") != nil:
+                let k = (pieces.count > 1 ? pieces[1] : "").split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+                if k.count == 3 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + (Double(k[0]) ?? 3)) { [weak self] in
+                        guard let id = self?.front else { return }
+                        Task { @MainActor in
+                            guard let item = await AttachmentStore.add(file: URL(fileURLWithPath: k[1]), to: id) else { return }
+                            VoiceBridge.shared.typed(k[2], in: id, attachments: [item])
+                        }
+                    }
+                }
+            // Test and profile runs only: `agentmodel:<ollama model>` gives the front agent that model (its own, not the bar's).
+            case "agentmodel" where Store.testing || getenv("XOOL_PROFILE") != nil:
+                if let id = front, pieces.count > 1, let owner = AgentStore.shared.thread(id)?.agentID, var agent = AgentStore.shared.agent(owner) {
+                    agent.model = ModelChoice(provider: AIProvider.ollama.rawValue, model: pieces[1])
+                    AgentStore.shared.update(agent)
+                }
+            // Test and profile runs only: a made-up conversation in the front thread (pictures of the thread's look).
+            case "demothread" where Store.testing || getenv("XOOL_PROFILE") != nil:
+                if let id = front { Self.fillDemo(id) }
             case "agents": showAgents = true
             // Test and profile runs only: the overview toggled after n seconds
             // (a picture sequence of the flight), and ⌘T's new tab.
@@ -310,6 +331,22 @@ extension XoolUI {
             case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
             default: break
             }
+        }
+    }
+}
+
+extension XoolUI {
+    /// A conversation for pictures of the thread: a long message of yours, two answers in a row, a gap of twenty
+    /// minutes (a timestamp) and a question with answer buttons.
+    static func fillDemo(_ thread: UUID) {
+        let now = Date()
+        AgentStore.shared.mutate(thread) {
+            $0.messages = [
+                ChatMessage(role: .user, text: "I'm taking the afternoon walk after the developer session to unwind a little, and on the way I'll brainstorm ideas for the YouTube channel by voice.", date: now.addingTimeInterval(-3_600)),
+                ChatMessage(role: .assistant, text: "The note for the walk now matches the new plan.", date: now.addingTimeInterval(-3_590)),
+                ChatMessage(role: .assistant, text: "Fine, the walk stays. The note now says: walk after the developer session to recover, and brainstorm the **YouTube ideas** by dictation on the way.", date: now.addingTimeInterval(-3_585)),
+                ChatMessage(role: .assistant, text: "Tomorrow your tasks start at 9:00, but two notes still show the old times: getting up at 10:45 and breakfast until about 12:15. Should I correct both, to 9:00 and about 10:30?\n[[Yes, correct both | No, join in early tomorrow]]", date: now.addingTimeInterval(-60)),
+            ]
         }
     }
 }

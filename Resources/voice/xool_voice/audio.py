@@ -33,6 +33,8 @@ class Player:
         self._lock = threading.Lock()
         self.last_sound = 0.0
         self.level = 0.0  # RMS of what was last sent to the speakers (for the echo gate)
+        self.gain = 1.0  # ducking: 1.0 normal, lower while somebody might be talking over us
+        self._gain_now = 1.0
         self._stream = sd.OutputStream(
             samplerate=sample_rate, channels=1, dtype="float32",
             callback=self._callback, device=device, latency="low", blocksize=0,
@@ -58,6 +60,13 @@ class Player:
                 seg[1] = pos + n
                 if seg[1] >= len(audio):
                     self._segments.popleft()
+        # Ducking: ramp to the target gain within this block (no clicks).
+        if self._gain_now != self.gain and filled:
+            ramp = np.linspace(self._gain_now, self.gain, filled, dtype=np.float32)
+            out[:filled] *= ramp
+            self._gain_now = self.gain
+        elif self._gain_now != 1.0 and filled:
+            out[:filled] *= self._gain_now
         if filled < frames:
             out[filled:] = 0.0
         if filled:
@@ -72,9 +81,14 @@ class Player:
         with self._lock:
             self._segments.append([audio.astype(np.float32), 0, on_start])
 
+    def set_gain(self, gain: float) -> None:
+        self.gain = float(gain)
+
     def stop(self) -> None:
         with self._lock:
             self._segments.clear()
+        self.gain = 1.0
+        self._gain_now = 1.0
 
     @property
     def busy(self) -> bool:

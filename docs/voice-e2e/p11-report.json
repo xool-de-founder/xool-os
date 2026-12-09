@@ -1,0 +1,170 @@
+{
+  "p11": true,
+  "checks": {
+    "echo03 1 no barge-in while it talks alone": true,
+    "echo03 1 the answer is complete (last sentence in the output WAV)": true,
+    "echo03 3 'mhm' and 'ja genau' do not stop it": true,
+    "echo03 3 ... and the answer is complete": true,
+    "echo03 3 ... and they are no next question": true,
+    "echo03 2 a real interruption stops it": true,
+    "echo03 2 stop within 1 s of the first word": true,
+    "echo03 2 what was said over it is the next question": true,
+    "echo03 2 ... from its first word on": true,
+    "echo06 1 no barge-in while it talks alone": true,
+    "echo06 1 the answer is complete (last sentence in the output WAV)": true,
+    "echo06 3 'mhm' and 'ja genau' do not stop it": true,
+    "echo06 3 ... and the answer is complete": true,
+    "echo06 3 ... and they are no next question": true,
+    "echo06 2 a real interruption stops it": true,
+    "echo06 2 stop within 2.5 s of the first word (very loud echo)": true,
+    "echo06 2 what was said over it is the next question": true,
+    "echo06 2 ... from its first word on": false,
+    "4 a 1.2 s pause after 'und' gives one message": true,
+    "4 ... with both halves in it": true
+  },
+  "echo03": {
+    "echo_gain": 0.3,
+    "1_barge_in_events": 0,
+    "1_duck_events": 0,
+    "1_output_heard_by_whisper": "Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über zwei Millionen Einwohnern. Sie liegt an der Seine und ist bekannt für den Eiffelturm, den Louvre und vier Cafés. Im Frühling blühen die Kastanien entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell von einem Viertel ins nächste und fast überall gibt es eine Bäckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelturm geht, hat ihn fast für sich allein.",
+    "3_barge_in_events": 0,
+    "3_duck_events": 4,
+    "3_transcripts_made_of_it": [],
+    "3_output_heard_by_whisper": "Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über zwei Millionen Einwohnern. Sie liegt an der Seine und ist bekannt für den Eiffelturm, den Louvre und vier Cafés. Im Frühling blühen die Kastanien entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell von einem Viertel ins nächste und fast überall gibt es eine Bäckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelturm geht, hat ihn fast für sich allein. Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über 2 Millionen Einwohnern. Sie liegt an der Sonne und ist bekannt für den Eiffelturm, den Louvre und viele Cafés. Im Frühling blühen die Kastaneen entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell von einem Viertel ins nächste und fast überall gibt es eine Bäckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelturm geht, hat ihn fast für sich allein.",
+    "2_ms_from_voice_to_quieter": 125,
+    "2_ms_from_voice_to_silence": 637,
+    "2_barge_in": {
+      "ms_stop": 0.0,
+      "ms_total": 612,
+      "text": "Stopp."
+    },
+    "2_followup_heard": "Stopp, warte mal kurz, ich habe eine andere Frage.",
+    "2_output_heard_by_whisper": "Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über zwei Millionen Einwohnern. Sie liegt an der Seine und ist bekannt für den Eiffelturm, den Louvre und vier Cafés. Im Frühling blühen die Kastanien entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell von einem Viertel ins nächste und fast überall gibt es eine Bäckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelturm geht, hat ihn fast für sich allein. Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über 2 Millionen Einwohnern. Sie liegt an der Sonne und ist bekannt für den Eiffelturm, den Louvre und viele Cafés. Im Frühling blühen die Kastaneen entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell von einem Viertel ins nächste und fast überall gibt es eine Bäckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelturm geht, hat ihn fast für sich allein. Hier ist eine längere Antwort, damit man hört, dass ich mich nicht...",
+    "events": [
+      {
+        "t": 36.8,
+        "ev": "duck",
+        "on": true
+      },
+      {
+        "t": 37.67,
+        "ev": "duck",
+        "on": false,
+        "reason": "no words of its own"
+      },
+      {
+        "t": 40.8,
+        "ev": "duck",
+        "on": true
+      },
+      {
+        "t": 42.21,
+        "ev": "duck",
+        "on": false,
+        "reason": "no words of its own"
+      },
+      {
+        "t": 69.6,
+        "ev": "duck",
+        "on": true
+      },
+      {
+        "t": 70.11,
+        "ev": "barge_in",
+        "ms_stop": 0.0,
+        "ms_total": 612,
+        "text": "Stopp."
+      },
+      {
+        "t": 73.8,
+        "ev": "transcript",
+        "text": "Stopp, warte mal kurz, ich habe eine andere Frage.",
+        "ms_stt": 205,
+        "wait": 0.9,
+        "ms_after_end": 3,
+        "early": true,
+        "route": "wissen",
+        "kind": "befehl",
+        "tools": false,
+        "named": false
+      }
+    ]
+  },
+  "echo06": {
+    "echo_gain": 0.6,
+    "1_barge_in_events": 0,
+    "1_duck_events": 2,
+    "1_output_heard_by_whisper": "Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über zwei Millionen Einwohnern. Sie liegt an der Seine und ist bekannt für den Eiffelturm, den L'Euvres und viele Cafés. Im Frühling blühen die Kastaneen entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell vor einem Viertel ins nächste und fast überall gibt es an Weckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelturm geht, hat ihn fast für sich allein.",
+    "3_barge_in_events": 0,
+    "3_duck_events": 2,
+    "3_transcripts_made_of_it": [],
+    "3_output_heard_by_whisper": "Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über zwei Millionen Einwohnern. Sie liegt an der Seine und ist bekannt für den Eiffelturm, den L'Euvres und viele Cafés. Im Frühling blühen die Kastaneen entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell vor einem Viertel ins nächste und fast überall gibt es an Weckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelturm geht, hat ihn fast für sich allein. Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über 2 Millionen Einwohnern. Sie liegt an der Sanne und ist bekannt für den Eiffelton, den Louvre und viele Cafés. Im Frühling blühen die Kastaneen entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell von einem Viertel ins nächste und fast überall gibt es eine Weckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelton geht, hat ihn fast für sich allein.",
+    "2_ms_from_voice_to_quieter": 898,
+    "2_ms_from_voice_to_silence": 1603,
+    "2_barge_in": {
+      "ms_stop": 0.0,
+      "ms_total": 805,
+      "text": "Warte mal kurz."
+    },
+    "2_note": "echo this loud: stops, but not within 1 s (no echo cancellation); see docs/PLAN.md",
+    "2_followup_heard": "Warte mal kurz, ich habe eine andere Frage.",
+    "2_output_heard_by_whisper": "Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über zwei Millionen Einwohnern. Sie liegt an der Seine und ist bekannt für den Eiffelturm, den L'Euvres und viele Cafés. Im Frühling blühen die Kastaneen entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell vor einem Viertel ins nächste und fast überall gibt es an Weckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelturm geht, hat ihn fast für sich allein. Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche. Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über 2 Millionen Einwohnern. Sie liegt an der Sanne und ist bekannt für den Eiffelton, den Louvre und viele Cafés. Im Frühling blühen die Kastaneen entlang der Boulevards und im Sommer sitzen die Leute abends draußen am Fluss. Wer mit der Metro fährt, kommt schnell von einem Viertel ins nächste und fast überall gibt es eine Bäckerei. Und zum Schluss noch ein Tipp, wer früh am Morgen zum Eiffelton geht, hat ihn fast für sich allein. Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche.",
+    "events": [
+      {
+        "t": 2.07,
+        "ev": "duck",
+        "on": true
+      },
+      {
+        "t": 3.74,
+        "ev": "duck",
+        "on": false,
+        "reason": "no words of its own"
+      },
+      {
+        "t": 36.35,
+        "ev": "duck",
+        "on": true
+      },
+      {
+        "t": 37.05,
+        "ev": "duck",
+        "on": false,
+        "reason": "no words of its own"
+      },
+      {
+        "t": 70.24,
+        "ev": "duck",
+        "on": true
+      },
+      {
+        "t": 70.94,
+        "ev": "barge_in",
+        "ms_stop": 0.0,
+        "ms_total": 805,
+        "text": "Warte mal kurz."
+      },
+      {
+        "t": 73.66,
+        "ev": "transcript",
+        "text": "Warte mal kurz, ich habe eine andere Frage.",
+        "ms_stt": 353,
+        "wait": 0.9,
+        "ms_after_end": 2,
+        "early": true,
+        "route": "wissen",
+        "kind": "erzaehlung",
+        "tools": false,
+        "named": false
+      }
+    ]
+  },
+  "4_thinking_pause": {
+    "transcripts": [
+      {
+        "text": "Ich wollte noch wissen, wie das Wetter morgen wird und wie spät es eigentlich gerade ist.",
+        "wait": 0.9
+      }
+    ]
+  }
+}

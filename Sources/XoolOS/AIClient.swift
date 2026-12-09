@@ -21,6 +21,29 @@ struct AIMessage: Equatable {
     enum Role: String { case user, assistant }
     let role: Role
     let text: String
+    /// Pictures (JPEG) sent along with a user message, for a model that can see.
+    var images: [Data] = []
+
+    /// The message in OpenAI's chat-completions form (also Ollama's and LM Studio's): a plain string, or text and
+    /// `image_url` parts with the picture as a data URL.
+    var openAIContent: Any {
+        guard !images.isEmpty else { return text }
+        return [["type": "text", "text": text.isEmpty ? "What do you see?" : text]]
+            + images.map { ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + $0.base64EncodedString()]] }
+    }
+
+    /// Anthropic's form: image blocks with base64 source, then the text.
+    var anthropicContent: Any {
+        guard !images.isEmpty else { return text }
+        return images.map { ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0.base64EncodedString()]] }
+            + [["type": "text", "text": text.isEmpty ? "What do you see?" : text]]
+    }
+
+    /// Gemini's parts: text, then `inlineData`.
+    var geminiParts: [[String: Any]] {
+        [["text": text.isEmpty && !images.isEmpty ? "What do you see?" : text]]
+            + images.map { ["inlineData": ["mimeType": "image/jpeg", "data": $0.base64EncodedString()]] }
+    }
 }
 
 enum AIError: LocalizedError, Equatable {
@@ -149,7 +172,7 @@ final class AIClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             url = provider.base.appendingPathComponent("chat/completions")
             body = [
                 "model": model, "stream": true,
-                "messages": [["role": "system", "content": system]] + messages.map { ["role": $0.role.rawValue, "content": $0.text] },
+                "messages": [["role": "system", "content": system]] + messages.map { ["role": $0.role.rawValue, "content": $0.openAIContent] },
             ]
             // Only providers that keep nothing of the request.
             if provider == .openRouter { body["provider"] = ["zdr": true] }
@@ -164,7 +187,7 @@ final class AIClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             url = provider.base.appendingPathComponent("messages")
             body = [
                 "model": model, "stream": true, "max_tokens": 2048, "system": system,
-                "messages": messages.map { ["role": $0.role.rawValue, "content": $0.text] },
+                "messages": messages.map { ["role": $0.role.rawValue, "content": $0.anthropicContent] },
             ]
         case .gemini:
             // The model's name is part of the path; nothing of the key is.
@@ -175,7 +198,7 @@ final class AIClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             url = made
             body = [
                 "systemInstruction": ["parts": [["text": system]]],
-                "contents": messages.map { ["role": $0.role == .user ? "user" : "model", "parts": [["text": $0.text]]] },
+                "contents": messages.map { ["role": $0.role == .user ? "user" : "model", "parts": $0.geminiParts] },
                 "generationConfig": ["maxOutputTokens": 2048],
             ]
         }

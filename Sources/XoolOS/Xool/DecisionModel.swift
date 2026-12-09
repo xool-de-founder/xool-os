@@ -91,7 +91,8 @@ extension DecisionModel {
     /// True: meant for the assistant. False: not. Nil: the small model isn't there or didn't answer in time
     /// (the caller then decides by whether a conversation is open).
     static func addressed(_ text: String, name: String, recent: [String], inSession: Bool, timeout: UInt64 = 1_800_000_000) async -> Bool? {
-        guard let choice = OllamaCatalog.shared.quickVoice() ?? model(), let provider = choice.aiProvider, provider != .thisMac else { return nil }
+        // The quickest model there is (the Decision role, else the smallest installed), not the one that answers: under 400 ms.
+        guard let choice = model() ?? OllamaCatalog.shared.quickVoice(), let provider = choice.aiProvider, provider != .thisMac else { return nil }
         let system = addresseeSystem
             .replacingOccurrences(of: "{name}", with: name)
             .replacingOccurrences(of: "{session}", with: inSession

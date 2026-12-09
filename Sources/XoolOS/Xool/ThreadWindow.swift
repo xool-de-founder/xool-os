@@ -1,7 +1,9 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// One thread's content: header, messages, input. Used by the floating
-/// window and by the column on the right.
+/// One thread's content, in the style of a messenger (docs/PLAN.md 8.1, Phase 11 D): the agent's face on top in the
+/// middle with its name in a small capsule, bubbles, quiet timestamps, answer buttons with a dashed outline and a
+/// capsule for the input. Used by the floating window and by the column on the right.
 struct ThreadView: View {
     @ObservedObject var ui: XoolUI
     @ObservedObject var store: AgentStore
@@ -10,6 +12,9 @@ struct ThreadView: View {
     @ObservedObject private var voice = VoiceBridge.shared
     let docked: Bool
     @XState private var draft = ""
+    @XState private var pending: [Attachment] = []
+    @XState private var dropping = false
+    @XState private var pasteWatch: Any?
     @FocusState private var typing: Bool
 
     private var thread: ChatThread? { ui.front.flatMap { store.thread($0) } }
@@ -18,8 +23,6 @@ struct ThreadView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if ui.open.count > 1 { tabs }
-            Theme.line.frame(height: 1)
             if let thread, let agent {
                 messages(thread, agent)
                 if let ask = runtime.asking[thread.id] {
@@ -35,23 +38,86 @@ struct ThreadView: View {
         }
         // Docked, it is part of the page's card (no ground of its own).
         .padding(.top, docked ? 4 : 0)
-        .background(docked ? Color.clear : Theme.raised)
-        .onAppear { typing = true }
-        .onChange(of: ui.front) { _, _ in typing = true }
+        .background(docked ? Color.clear : Theme.canvas)
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
+                    .strokeBorder(Theme.focus, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .background(Theme.focus.opacity(0.08))
+                    .overlay(Label("Drop to attach", systemImage: "paperclip").font(Theme.label).foregroundStyle(Theme.text))
+                    .padding(Theme.Space.s)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL, .image], isTargeted: $dropping) { providers in take(providers) }
+        .onAppear { typing = true; watchPaste() }
+        .onDisappear { if let pasteWatch { NSEvent.removeMonitor(pasteWatch) }; pasteWatch = nil }
+        .onChange(of: ui.front) { _, _ in typing = true; discardPending() }
     }
 
     // MARK: header
 
+    /// The face in the middle, the name in a capsule on its lower edge, the menu on the left, the window's buttons on the right.
     private var header: some View {
-        HStack(spacing: Theme.Space.s) {
+        ZStack(alignment: .top) {
             if let agent {
-                AgentAvatar(color: agent.color, size: 22, thinking: thread.map { runtime.thinking.contains($0.id) || runtime.activity[$0.id] == .thinking } ?? false)
-                Text(agent.name).font(Theme.heading).foregroundStyle(Theme.text).lineLimit(1)
-                Text(models.resolve(agent)?.label ?? "No model")
-                    .font(Theme.caption).foregroundStyle(Theme.textMuted).lineLimit(1)
+                let live = thread.map { voice.isLive($0.id) } ?? false
+                ZStack(alignment: .bottom) {
+                    AgentAvatar(color: agent.color, size: 54, thinking: thread.map { runtime.thinking.contains($0.id) || runtime.activity[$0.id] == .thinking } ?? false)
+                        .padding(.bottom, 13)
+                    HStack(spacing: 5) {
+                        if live {
+                            Circle().fill(Theme.focus).frame(width: 6, height: 6)
+                        }
+                        Text(agent.name).font(Theme.label).foregroundStyle(Theme.text).lineLimit(1)
+                    }
+                    .padding(.horizontal, 11).frame(height: 24)
+                    .background(Capsule().fill(Theme.surface))
+                    .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(agent.name)\(live ? ", Live is on" : "")")
+                }
+                .frame(maxWidth: .infinity)
+                .help(models.resolve(agent)?.label ?? "No model")
             }
-            Spacer(minLength: 0)
-            if let thread, SidecarEngine.installed { LiveSwitch(thread: thread.id) }
+            HStack(alignment: .top) {
+                menuButton
+                Spacer(minLength: 0)
+                windowButtons
+            }
+        }
+        .padding(.horizontal, Theme.Space.m)
+        .padding(.top, Theme.Space.s)
+        .padding(.bottom, Theme.Space.xs)
+        .frame(height: 86)
+    }
+
+    private var menuButton: some View {
+        Menu {
+            if let agent {
+                Button("New thread") { ui.openAgent(agent.id, fresh: true) }
+                let recent = store.threads(of: agent.id).filter { $0.id != thread?.id && !$0.messages.isEmpty }.prefix(6)
+                if !recent.isEmpty {
+                    Divider()
+                    ForEach(Array(recent)) { t in Button(t.title) { ui.openThread(t.id) } }
+                }
+                Divider()
+                Button("All agents") { ui.toggleAgents() }
+                Button("Choose a model…") { ui.showModels = true }
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(Theme.raised))
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Threads and agents")
+        .help("Threads and agents")
+    }
+
+    private var windowButtons: some View {
+        HStack(spacing: 0) {
             XoolIconButton(symbol: "minus", label: "Minimize thread") {
                 withAnimation(Theme.motion(Theme.grow)) { ui.minimized = true }
             }
@@ -67,65 +133,82 @@ struct ThreadView: View {
                 if let id = ui.front { withAnimation(Theme.motion(Theme.grow)) { ui.close(id) } }
             }
         }
-        .padding(.leading, Theme.Space.m)
-        .padding(.trailing, Theme.Space.xs)
-        .frame(height: 40)
-        .background(agent?.color.bg ?? Color.clear)
-    }
-
-    private var tabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Space.xs) {
-                ForEach(ui.open, id: \.self) { id in
-                    if let t = store.thread(id), let a = store.agent(t.agentID) {
-                        XoolButton(radius: Theme.Radius.chip, action: { ui.front = id }) {
-                            HStack(spacing: 5) {
-                                AgentAvatar(color: a.color, size: 14)
-                                Text(a.name).font(Theme.caption).foregroundStyle(Theme.text)
-                            }
-                            .padding(.horizontal, 6)
-                            .background(ui.front == id ? Theme.hover : Color.clear)
-                        }
-                        .accessibilityLabel("Thread with \(a.name)")
-                    }
-                }
-            }
-            .padding(.horizontal, Theme.Space.s)
-        }
-        .frame(height: 30)
+        .padding(.horizontal, 2)
+        .background(Capsule().fill(Theme.raised))
+        .frame(height: 32)
     }
 
     // MARK: messages
 
+    /// The thread as rows: a timestamp where more than ten minutes passed, then the messages, each knowing whether the
+    /// one before it is from the same side (a tight gap) or not.
+    enum Row: Identifiable {
+        case time(Date, UUID)
+        case message(ChatMessage, joined: Bool)
+
+        var id: String {
+            switch self {
+            case .time(_, let id): return "t-\(id)"
+            case .message(let m, _): return m.id.uuidString
+            }
+        }
+    }
+
+    static func rows(_ messages: [ChatMessage], gap: TimeInterval = 600) -> [Row] {
+        var out: [Row] = []
+        var previous: ChatMessage?
+        for message in messages {
+            let stamped = previous == nil || message.date.timeIntervalSince(previous!.date) > gap
+            if stamped { out.append(.time(message.date, message.id)) }
+            out.append(.message(message, joined: !stamped && previous?.role == message.role))
+            previous = message
+        }
+        return out
+    }
+
+    static func stamp(_ date: Date, now: Date = Date()) -> String {
+        Calendar.current.isDate(date, inSameDayAs: now)
+            ? date.formatted(.dateTime.hour().minute())
+            : date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+    }
+
     @ViewBuilder
     private func messages(_ thread: ChatThread, _ agent: Agent) -> some View {
         if thread.messages.isEmpty {
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
+            VStack(spacing: Theme.Space.s) {
                 Spacer()
                 Text("Ask \(agent.name) something").font(Theme.heading).foregroundStyle(Theme.text)
                 ForEach(starters(agent), id: \.self) { text in
-                    XoolButton(action: { if text.hasPrefix("/") { draft = text + " "; typing = true } else { voice.typed(text, in: thread.id) } }) {
-                        Text(text).font(Theme.body).foregroundStyle(Theme.text)
-                            .padding(.horizontal, Theme.Space.m).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).strokeBorder(Theme.line))
+                    ChipButton(text: text) { if text.hasPrefix("/") { draft = text + " "; typing = true } else { voice.typed(text, in: thread.id) } }
                 }
                 liveBubble(thread)
+                Spacer()
             }
             .padding(Theme.Space.l)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
-                        ForEach(thread.messages) { message in
-                            bubble(message, agent).id(message.id)
+                    LazyVStack(spacing: 0) {
+                        ForEach(Self.rows(thread.messages)) { row in
+                            switch row {
+                            case .time(let date, _):
+                                Text(Self.stamp(date)).font(Theme.caption).foregroundStyle(Theme.textMuted)
+                                    .frame(maxWidth: .infinity).padding(.vertical, Theme.Space.m)
+                            case .message(let message, let joined):
+                                bubble(message, agent, thread: thread)
+                                    .padding(.top, joined ? 3 : Theme.Space.s)
+                                    .id(message.id)
+                            }
                         }
-                        liveBubble(thread)
+                        liveBubble(thread).padding(.top, Theme.Space.s)
                     }
-                    .padding(Theme.Space.m)
+                    .padding(.horizontal, Theme.Space.m).padding(.bottom, Theme.Space.s)
                 }
                 .onChange(of: thread.messages.last?.text) { _, _ in
+                    if let last = thread.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                }
+                .onChange(of: thread.messages.count) { _, _ in
                     if let last = thread.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
                 .onChange(of: voice.partial) { _, _ in proxy.scrollTo("live-bubble", anchor: .bottom) }
@@ -145,7 +228,8 @@ struct ThreadView: View {
                 Text(words.isEmpty ? "…" : words).font(Theme.body).foregroundStyle(Theme.textMuted)
             }
             .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).strokeBorder(Theme.focus.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous).strokeBorder(Theme.focus.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+            .padding(.leading, 44)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .id("live-bubble")
             .accessibilityLabel("You are saying: \(words)")
@@ -241,28 +325,49 @@ struct ThreadView: View {
         typing = true
     }
 
+    // MARK: bubbles
+
     @ViewBuilder
-    private func bubble(_ message: ChatMessage, _ agent: Agent) -> some View {
+    private func bubble(_ message: ChatMessage, _ agent: Agent, thread: ChatThread) -> some View {
         if message.role == .user {
-            BrainText(text: message.text)
-                .font(Theme.body).foregroundStyle(Theme.text)
-                .textSelection(.enabled)
-                .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.hover))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .accessibilityLabel("You: \(message.text)")
+            VStack(alignment: .trailing, spacing: 4) {
+                if let attached = message.attachments, !attached.isEmpty {
+                    AttachmentStrip(attachments: attached, thread: thread.id)
+                }
+                if !message.text.isEmpty {
+                    BrainText(text: message.text)
+                        .font(Theme.body).foregroundStyle(Color.white)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous).fill(Theme.bubbleMine))
+                }
+            }
+            .padding(.leading, 44)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityLabel("You: \(message.text)")
         } else {
-            VStack(alignment: .leading, spacing: 4) {
+            let parsed = ChipParser.parse(message.text)
+            let last = thread.messages.last?.id == message.id
+            let empty = message.text.isEmpty && message.failed == nil && message.steps?.isEmpty != false
+            VStack(alignment: .leading, spacing: 6) {
                 if let steps = message.steps, !steps.isEmpty {
                     StepLog(steps: steps, color: agent.color)
                 }
-                if !message.text.isEmpty {
-                    ChatText(text: message.text, noEmoji: agent.isMain).font(Theme.body).foregroundStyle(Theme.text).textSelection(.enabled)
-                } else if message.failed == nil, message.steps?.isEmpty != false {
+                if !parsed.body.isEmpty {
+                    ChatText(text: parsed.body, noEmoji: agent.isMain).font(Theme.body).foregroundStyle(Theme.text).textSelection(.enabled)
+                } else if empty {
                     Text("…").font(Theme.body).foregroundStyle(Theme.textMuted)
                 }
-                if let model = message.model, !message.text.isEmpty {
-                    Text(model).font(Theme.caption).foregroundStyle(Theme.faint)
+                if last, !parsed.chips.isEmpty, !runtime.thinking.contains(thread.id) {
+                    VStack(spacing: 6) {
+                        ForEach(parsed.chips, id: \.self) { chip in
+                            ChipButton(text: chip) { voice.typed(chip, in: thread.id) }
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+                if let note = message.note {
+                    Text(note).font(Theme.caption).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
                 if let failed = message.failed {
                     Label(failed, systemImage: "exclamationmark.triangle")
@@ -271,10 +376,12 @@ struct ThreadView: View {
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.hover))
                 }
             }
-            .padding(.leading, Theme.Space.s)
-            .overlay(alignment: .leading) { Rectangle().fill(agent.color.solid).frame(width: 2) }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous).fill(Theme.raised))
+            .padding(.trailing, 30)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel("\(agent.name): \(message.text)")
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(agent.name): \(parsed.body)")
         }
     }
 
@@ -282,27 +389,137 @@ struct ThreadView: View {
 
     private func composer(_ thread: ChatThread, _ agent: Agent) -> some View {
         let busy = runtime.thinking.contains(thread.id)
-        return HStack(alignment: .bottom, spacing: Theme.Space.s) {
-            TextField("Message \(agent.name)", text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(Theme.body)
-                .lineLimit(1...5)
-                .focused($typing)
-                .onSubmit { send(thread) }
-                .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.surface))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .strokeBorder(typing ? Theme.focus : Theme.line, lineWidth: typing ? 2 : 1))
-                .accessibilityLabel("Message \(agent.name)")
-            micButton(thread, agent)
-            if busy {
-                XoolIconButton(symbol: "stop.circle", label: "Stop answering") { runtime.stop(thread.id); voice.interrupt() }
-            } else {
-                XoolIconButton(symbol: "arrow.up.circle", label: "Send message") { send(thread) }
+        let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty
+        return VStack(spacing: 6) {
+            if !pending.isEmpty {
+                PendingStrip(attachments: pending, thread: thread.id) { item in
+                    AttachmentStore.remove(item, from: thread.id)
+                    pending.removeAll { $0.id == item.id }
+                }
+            }
+            HStack(alignment: .center, spacing: 2) {
+                plusMenu(thread)
+                TextField("Message", text: $draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(Theme.font(14))
+                    .lineLimit(1...5)
+                    .focused($typing)
+                    .onSubmit { send(thread) }
+                    .padding(.vertical, 8)
+                    .accessibilityLabel("Message \(agent.name)")
+                if busy {
+                    XoolIconButton(symbol: "stop.circle", label: "Stop answering") { runtime.stop(thread.id); voice.interrupt() }
+                } else if canSend {
+                    Button { send(thread) } label: {
+                        Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.white)
+                            .frame(width: 28, height: 28).background(Circle().fill(Theme.bubbleMine))
+                    }
+                    .buttonStyle(.plain).xoolFocus(radius: 14) { send(thread) }
+                    .accessibilityLabel("Send message")
+                    .help("Send")
+                } else {
+                    micButton(thread, agent)
+                }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous).fill(Theme.raised))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
+                .strokeBorder(typing ? Theme.focus : Theme.line, lineWidth: typing ? 2 : 1))
+        }
+        .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+    }
+
+    /// "+": a picture, a file, or a picture of the page in front.
+    private func plusMenu(_ thread: ChatThread) -> some View {
+        Menu {
+            Button { choose(images: true, in: thread.id) } label: { Label("Photo or image…", systemImage: "photo") }
+            Button { choose(images: false, in: thread.id) } label: { Label("File…", systemImage: "doc") }
+            Button { screenshot(in: thread.id) } label: { Label("Screenshot of this page", systemImage: "camera.viewfinder") }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textMuted)
+                .frame(width: 28, height: 28).contentShape(Circle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Attach")
+        .help("Attach a picture or a file")
+    }
+
+    // MARK: attachments
+
+    private func choose(images: Bool, in thread: UUID) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        if images { panel.allowedContentTypes = [.image] }
+        panel.prompt = "Attach"
+        guard panel.runModal() == .OK else { return }
+        add(files: panel.urls, to: thread)
+    }
+
+    private func screenshot(in thread: UUID) {
+        let browser = Browsers.frontBrowser
+        guard let web = browser.tabs.first(where: { $0.id == browser.activeID })?.web else { return }
+        PageHands.snapshot(web, width: 1280) { result in
+            guard case .success(let rep) = result, let png = rep.representation(using: .png, properties: [:]),
+                  let image = NSImage(data: png) else { return }
+            let host = web.url?.host?.replacingOccurrences(of: "www.", with: "") ?? "page"
+            if let item = AttachmentStore.add(image: image, named: "Screenshot of \(host)", to: thread) { pending.append(item) }
+        }
+    }
+
+    private func add(files urls: [URL], to thread: UUID) {
+        Task { @MainActor in
+            for url in urls {
+                if let item = await AttachmentStore.add(file: url, to: thread) { pending.append(item) }
+            }
+            typing = true
+        }
+    }
+
+    private func take(_ providers: [NSItemProvider]) -> Bool {
+        guard let thread else { return false }
+        var taken = false
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                taken = true
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in add(files: [url], to: thread.id) }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                taken = true
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    guard let data, let image = NSImage(data: data) else { return }
+                    Task { @MainActor in
+                        if let item = AttachmentStore.add(image: image, named: "Dropped picture", to: thread.id) { pending.append(item) }
+                    }
+                }
             }
         }
-        .padding(Theme.Space.s)
-        .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+        return taken
+    }
+
+    /// ⌘V with a picture or a file on the pasteboard (and no text) attaches it; text pastes as always.
+    private func watchPaste() {
+        guard pasteWatch == nil else { return }
+        pasteWatch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers == "v", typing, let thread = self.thread else { return event }
+            let board = NSPasteboard.general
+            let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+            if !files.isEmpty { add(files: files, to: thread.id); return nil }
+            if board.string(forType: .string) == nil, let image = NSImage(pasteboard: board),
+               let item = AttachmentStore.add(image: image, named: "Pasted picture", to: thread.id) {
+                pending.append(item); return nil
+            }
+            return event
+        }
+    }
+
+    private func discardPending() {
+        // The thread in front changed: what was lined up for the old one goes with it.
+        pending.removeAll()
     }
 
     // MARK: voice
@@ -347,8 +564,6 @@ struct ThreadView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.xs)
-            .background(Theme.surface)
-            .overlay(alignment: .top) { Theme.line.frame(height: 1) }
         } else if voice.state != .idle, voice.target == thread.id {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: voice.state == .speaking ? "speaker.wave.2" : voice.state == .listening ? "waveform" : "ellipsis")
@@ -358,16 +573,42 @@ struct ThreadView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.xs)
-            .overlay(alignment: .top) { Theme.line.frame(height: 1) }
             .accessibilityElement(children: .combine)
         }
     }
 
     private func send(_ thread: ChatThread) {
         let text = draft
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let items = pending
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !items.isEmpty else { return }
         draft = ""
-        voice.typed(text, in: thread.id)
+        pending = []
+        voice.typed(text, in: thread.id, attachments: items)
+    }
+}
+
+/// An answer the agent offers (or a starter): a dashed outline, the words inside; a click sends them.
+struct ChipButton: View {
+    let text: String
+    let action: () -> Void
+    @XState private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(text).font(Theme.body).foregroundStyle(Theme.text)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(hovering ? Theme.hover : Color.clear))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Theme.textMuted.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .xoolFocus(radius: 14, action: action)
+        .accessibilityLabel(text)
+        .accessibilityHint("Sends this answer")
     }
 }
 

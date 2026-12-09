@@ -78,7 +78,8 @@ final class ModelRouter: ObservableObject {
     /// The model for a role: the agent's own for chat and agent work, then
     /// the role's, then Chat's.
     func choice(for role: ModelRole, agent: Agent? = nil) -> ModelChoice? {
-        if let own = agent?.model, role == .chat || role == .agent { return own }
+        // A spoken answer too: Jarvis with a model of his own answered aloud with the bar's model (Phase 11).
+        if let own = agent?.model, role == .chat || role == .agent || role == .voice { return own }
         return configured(role) ?? (role.localOnly ? nil : configured(.chat))
     }
 

@@ -259,9 +259,9 @@ struct VoiceSettingsCard: View {
                     get: { String(Int(voice.sessionSeconds)) }, set: { voice.sessionSeconds = Double($0) ?? 20 }))
             }
             Rule()
-            Line("Pause that ends your sentence", "How long you can be quiet before he answers. Shorter is quicker, longer lets you think aloud") {
-                Segmented(options: [("0.35", "0.35 s"), ("0.5", "0.5 s"), ("0.8", "0.8 s")], selection: Binding(
-                    get: { String(format: "%g", voice.pauseSeconds) }, set: { voice.pauseSeconds = Double($0) ?? 0.5 }))
+            Line("Wait before answering", "How long you can be quiet before he answers. He waits longer when your sentence is still open (“… and”, “um”) and answers a clear question sooner") {
+                Segmented(options: VoiceWait.allCases.map { ($0.rawValue, $0.title) }, selection: Binding(
+                    get: { voice.wait.rawValue }, set: { voice.wait = VoiceWait(rawValue: $0) ?? .normal }))
             }
             Rule()
             Line("Say “Hey Jarvis”", "Wakes him without a key (openWakeWord, on this Mac). Needs the better voice") {

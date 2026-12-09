@@ -21,6 +21,8 @@ enum Theme {
         static let hover = pair(light: 0xF6F6F8, dark: 0x1A1B1F)
         /// Placeholders and idle glyphs: quiet, never the only carrier of meaning.
         static let faint = pair(light: 0xA1A4AC, dark: 0x565961)
+        /// Your own bubble in a thread (white text on it: 5.9:1 light, 7.3:1 dark).
+        static let bubbleMine = pair(light: 0x4F5BD5, dark: 0x4553CF)
 
         static func pair(light: UInt32, dark: UInt32) -> NSColor {
             NSColor(name: nil) { appearance in
@@ -44,6 +46,7 @@ enum Theme {
     static let focus = Color(nsColor: NS.focus)
     static let hover = Color(nsColor: NS.hover)
     static let faint = Color(nsColor: NS.faint)
+    static let bubbleMine = Color(nsColor: NS.bubbleMine)
 
     // MARK: type — 11 / 12 / 13 (base) / 15 / 20; weights 450 / 550 / 650
 
@@ -85,6 +88,8 @@ enum Theme {
         static let row: CGFloat = 6
         static let popover: CGFloat = 10
         static let avatar: CGFloat = 14
+        /// A message bubble in a thread (messenger style).
+        static let bubble: CGFloat = 22
     }
 
     enum Space {

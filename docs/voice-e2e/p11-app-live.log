@@ -1,0 +1,41 @@
+2026-12-09T22:02:56 starting the sidecar: /Users/hxh91txg0q/Library/Application Support/Xool/voice/venv/bin/python -m xool_voice --serve --language de --name Jarvis --pause 0.9 --record --fake-mic --echo-gain 0.15
+2026-12-09T22:02:56 live on (Jarvis)
+2026-12-09T22:02:56 sidecar ready: voice de_DE-thorsten-high, speaker EDIFIER QR65, microphone Shure MV6 G2
+2026-12-09T22:02:56 event ready("de_DE-thorsten-high")
+2026-12-09T22:02:56 event loading("ears")
+2026-12-09T22:02:56 sidecar bridges ["count": 323, "cached": 323, "ev": bridges]
+2026-12-09T22:02:57 sidecar: Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]
+2026-12-09T22:02:57 sidecar: Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 3283.86it/s]
+2026-12-09T22:02:58 event warm
+2026-12-09T22:03:11 event speechStart
+2026-12-09T22:03:11 event partial("Wie heißt die...")
+2026-12-09T22:03:12 event partial("Wie heißt die Hauptstadt?")
+2026-12-09T22:03:13 event partial("Wie heißt die Hauptstadt von Frankreich?")
+2026-12-09T22:03:13 event partial("Wie heißt die Hauptstadt von Frankreich, und")
+2026-12-09T22:03:14 event partial("Wie heißt die Hauptstadt von Frankreich, und was ist dort?")
+2026-12-09T22:03:15 event partial("Wie heißt die Hauptstadt von Frankreich, und was ist dort das Bekannte?")
+2026-12-09T22:03:15 event partial("Wie heißt die Hauptstadt von Frankreich, und was ist dort das bekannteste Bauwerk?")
+2026-12-09T22:03:16 event transcript("Wie heißt die Hauptstadt von Frankreich, und was ist dort das bekannteste Bauwerk?", XoolOS.Heard(kind: "frage", route: "wissen", tools: false, named: false, ms: 211, afterEnd: 2, wait: 0.7))
+2026-12-09T22:03:16 addressee check skipped (Live in his own thread)
+2026-12-09T22:03:16 heard (stt 211 ms, 2 ms after the end, waited 0.7 s): Wie heißt die Hauptstadt von Frankreich, und was ist dort das bekannteste Bauwer
+2026-12-09T22:03:16 bridge frage after 39 ms
+2026-12-09T22:03:16 sidecar sound ["ev": sound, "ms": 43, "kind": bridge]
+2026-12-09T22:03:16 event bridge("Ah, okay.")
+2026-12-09T22:03:16 event speaking(true)
+2026-12-09T22:03:17 event speaking(false)
+2026-12-09T22:03:17 event idle
+2026-12-09T22:03:17 say: Die Hauptstadt von Frankreich ist Paris,
+2026-12-09T22:03:17 first sentence after 1446 ms (wissen, qwen4:35b-a3b-nvfp4)
+2026-12-09T22:03:17 event speaking(true)
+2026-12-09T22:03:18 say: und das bekannteste Bauwerk dort ist der Eiffelturm.
+2026-12-09T22:03:18 sidecar sound ["ms": 1761, "ev": sound, "kind": say]
+2026-12-09T22:03:18 say: Er wurde 1889 für die Weltausstellung erbaut und ist heute eines der Wahrzeichen weltweit.
+2026-12-09T22:03:29 event speaking(false)
+2026-12-09T22:03:29 event idle
+2026-12-09T22:03:29 answer finished 12962 ms after the question was heard
+2026-12-09T22:04:15 offering (after a quiet): Der Eiffelturm ist über 300 Meter hoch – was denkt du, wie lange kann man ihn auf den oberen Etagen betreten?
+2026-12-09T22:04:15 event speaking(true)
+2026-12-09T22:04:16 sidecar sound ["ev": sound, "kind": say, "ms": 60117]
+2026-12-09T22:04:22 event speaking(false)
+2026-12-09T22:04:22 event idle
+2026-12-09T22:07:48 sidecar saved ["ev": saved, "path": /private/tmp/claude-501/s/373517098748/scratchpad/app/live-out.wav, "seconds": 66.19]

@@ -13,8 +13,11 @@ The app (VoiceBridge.swift) sends commands, one JSON object per line:
   {"cmd":"quit"}
 and gets events back, one per line:
   ready{stt,tts,vad,output,input}  partial{text}  loading{what}  loaded{what}  warm{bridges}  status{state}  speech_start
-  barge_in{ms_stop,ms_total}  transcript{text,kind,route,tools,named,ms_stt,ms_after_end}
+  duck{on}  barge_in{ms_stop,ms_total,text}  transcript{text,kind,route,tools,named,ms_stt,ms_after_end,wait}
   speaking{on}  idle  bridge{text,ms}  sound{kind,ms}  wake  error{text}
+
+Talking over the voice is two steps (see dialog.py): a voice over ours only makes it quieter (`duck`); it stops (`barge_in`)
+only when what was heard has words of its own that are not the voice's echo. A "mhm" or the echo never stops it.
 
 stdout carries only these lines; everything else goes to stderr.
 """
@@ -36,6 +39,7 @@ import numpy as np
 from .testaudio import FakeMic, NullPlayer
 
 from .bruecken import FillerBank, strip_leading_filler
+from . import dialog
 from .urteil import judge
 from .text import clean_for_speech, looks_like_hallucination
 from .vad import CHUNK_SEC, SAMPLE_RATE, TurnDetector, make_vad
@@ -73,9 +77,11 @@ class Server:
     #: How often the live text is refreshed while you talk, and how much of the turn it reads (seconds).
     PARTIAL_EVERY = 0.45
     PARTIAL_MAX = 20.0
+    #: How much louder than its learned echo a voice must be to make the voice quieter (stopping needs words, not volume).
+    ECHO_MARGIN = 1.25
 
     def __init__(self, voice: str | None = None, whisper: str | None = None, speed: float = 1.05,
-                 pause: float = 0.5, null_audio: bool = False, name: str = "Jarvis", language: str = "de",
+                 pause: float = 0.9, null_audio: bool = False, name: str = "Jarvis", language: str = "de",
                  record: bool = False, fake_mic: bool = False, echo_gain: float = 0.0,
                  cache_dir: str | None = None, wake: bool = False):
         self.language = language
@@ -119,6 +125,21 @@ class Server:
         self.wake_on = False
         self.wake = None
         self.wake_load = False
+        # What we have just been saying (the echo test compares what the microphone hears with it).
+        self._spoken: deque = deque(maxlen=12)  # (monotonic, text)
+        # Talking over us: first quieter (ducked), stop only for words of your own.
+        self.DUCK_GAIN = 0.3
+        self._ducked_at = 0.0  # 0: not ducked
+        self._duck_onset = 0.0
+        self._duck_audio: list[np.ndarray] = []
+        self._over_busy = False
+        self._over_next = 0.0
+        self._over_result: tuple | None = None
+        self._duck_cooldown = 0.0
+        self._duck_fails = 0
+        self._last_over_voice = 0.0
+        self._over_cls = ""
+        self.last_wait = self.pause
 
     # -- events ------------------------------------------------------------------------
     def emit(self, ev: str, **data) -> None:
@@ -190,6 +211,7 @@ class Server:
         if first:
             self.bridged = False
             self.announced_first = False
+        self._spoken.append((time.monotonic(), text))
         self.say_q.put((self.generation, text))
 
     def _say_worker(self) -> None:
@@ -230,6 +252,7 @@ class Server:
     def stop(self) -> None:
         self.generation += 1
         self.bridged = False
+        self._unduck(quiet=True)
         self.player.stop()
         while True:
             try:
@@ -251,6 +274,7 @@ class Server:
             now = time.monotonic()
             self.emit("sound", kind="bridge", ms=round((now - self.t_end) * 1000) if self.t_end else None)
 
+        self._spoken.append((time.monotonic(), phrase))
         self.player.play(audio, on_start=started)
         self.bridged = True
         self.announced_first = False
@@ -350,13 +374,14 @@ class Server:
                 self._echo_cal.append(rms / out)
                 self.echo_g = max(0.0, float(np.percentile(self._echo_cal, 75)) * 1.2)
             return False
-        return rms > max(0.012, self.echo_g * out * 1.5 + 0.006)
+        return rms > max(0.012, self.echo_g * out * self.ECHO_MARGIN + 0.006)
 
     def _mic_loop(self) -> None:
         last_voice = 0.0
-        need, window = 5, 12  # a voice over ours: 5 of the last 12 chunks (0.4 s) clearly louder than the echo
+        barged_at = 0.0  # when we stopped for a voice over ours
+        duck_need, window = 3, 8  # a voice over ours: 3 of the last 8 chunks (0.1 s) clearly louder than the echo -> quieter
         recent: deque = deque(maxlen=window)
-        tail: deque = deque(maxlen=window)
+        tail: deque = deque(maxlen=80)  # ~2.5 s, the start of what was said over us
         dead = 0  # chunks in a row that are exactly zero: macOS hands a process without permission silence, not an error
         while self.mic_run.is_set() and self.mic is not None:
             try:
@@ -382,28 +407,46 @@ class Server:
             if self.mode != "vad":
                 continue
             prob = self.vad(chunk)
-            if self.speaking:
-                last_voice = time.monotonic()
+            # Right after a barge-in the speaking monitor may still say "speaking" for a few chunks (the player
+            # winds down): those chunks are your sentence, not our tail, or its start would be thrown away.
+            if self.speaking and time.monotonic() - barged_at > 1.0:
+                now = time.monotonic()
+                last_voice = now
                 tail.append(chunk)
                 if not self.barge_in:
                     self.detector.reset()
                     continue
-                recent.append(prob >= 0.85 and self._echo_ok(chunk))
-                if sum(recent) < need:
+                over = prob >= 0.85 and self._echo_ok(chunk)
+                recent.append(over)
+                if over:
+                    self._last_over_voice = now
+                if self._ducked_at == 0.0:
+                    if sum(recent) >= duck_need and now >= self._duck_cooldown:
+                        self._duck(list(tail)[-16:])  # with half a second before it
                     continue
-                # Somebody is talking over us.
+                self._duck_audio.append(chunk)
+                said = self._over_step(now)
+                if said is None:
+                    continue
+                # Somebody is talking over us, with words of their own.
                 recent.clear()
                 t0 = time.monotonic()
+                onset = self._duck_onset
+                audio = list(self._duck_audio)
                 self.stop()  # silence at once; the app stops the generation
                 self.speaking = False
                 stop_ms = round((time.monotonic() - t0) * 1000, 1)
-                self.emit("barge_in", ms_stop=stop_ms, ms_total=round(stop_ms + 0.4 * 1000))
+                self.emit("barge_in", ms_stop=stop_ms, ms_total=round((time.monotonic() - onset) * 1000), text=said)
                 self.emit("speaking", on=False)
                 self.emit("idle")
-                self.detector.start_with(list(tail)[-window:])
+                self.detector.start_with(audio)
+                barged_at = time.monotonic()
+                last_voice = 0.0  # not the tail of our own voice: what you said over it is the start of your sentence
                 self.emit("speech_start")
                 self.emit("status", state="hearing")
                 continue
+            if self._ducked_at:
+                self._unduck(reason="voice ended")
             recent.clear()
             tail.clear()
             if time.monotonic() - last_voice < 0.4:
@@ -413,10 +456,13 @@ class Server:
             if ev is None:
                 self._early_transcribe()  # (not on "end": the detector has just been reset)
                 self._partial_tick()
+                self._adapt_pause()
                 continue
             if ev.kind == "start":
                 self.turn_id += 1
                 self._partial_last = ""
+                self.last_wait = self.pause
+                self.detector.end_silence_chunks = max(1, round(self.pause / CHUNK_SEC))
                 self.emit("speech_start")
                 self.emit("status", state="hearing")
             elif ev.kind == "end":
@@ -425,6 +471,89 @@ class Server:
                 spec, self.spec = self.spec, None
                 self.emit("status", state="thinking")
                 threading.Thread(target=self._transcribe, args=(ev.audio, spec), daemon=True).start()
+
+    # -- talking over the voice ---------------------------------------------------------------
+    def _duck(self, pre: list) -> None:
+        """A voice over ours: only quieter for now. Whether it stops is decided by what the words are."""
+        now = time.monotonic()
+        self._ducked_at = now
+        self._duck_onset = now - 0.1
+        self._duck_audio = list(pre)
+        self._over_next = now + 0.3
+        self._over_result = None
+        self.player.set_gain(self.DUCK_GAIN)
+        self.emit("duck", on=True)
+
+    def _unduck(self, quiet: bool = False, reason: str = "") -> None:
+        if self._ducked_at == 0.0:
+            return
+        self._ducked_at = 0.0
+        self._duck_audio = []
+        self._over_result = None
+        self.player.set_gain(1.0)
+        if not quiet:
+            self.emit("duck", on=False, reason=reason)
+
+    def _over_step(self, now: float) -> str | None:
+        """While ducked: understand what is being said over us. Returns the words when they are a real interruption."""
+        res, self._over_result = self._over_result, None
+        if res is not None:
+            text, cls = res
+            self._over_cls = cls
+            self.log(f"over us: {cls}: {text!r}")
+            if cls == "interrupt":
+                self._duck_fails = 0
+                return text
+            if cls == "echo":
+                # Our own voice came back louder than the gate expected: expect more of it from now on.
+                self.echo_g = min(1.5, max(self.echo_g * 1.3, 0.05))
+        if not self._over_busy and now >= self._over_next and self.stt is not None and self._duck_audio:
+            audio = np.concatenate(self._duck_audio[-100:])
+            self._over_busy = True
+            token = self._ducked_at
+            threading.Thread(target=self._check_over, args=(audio, token), daemon=True).start()
+        quiet_for = now - self._last_over_voice
+        if quiet_for > 0.7 or now - self._ducked_at > 2.5:
+            echoed = getattr(self, "_over_cls", "") == "echo"
+            self._duck_fails = self._duck_fails + 1 if (echoed or quiet_for <= 0.7) else 0
+            self._duck_cooldown = now + (min(8.0, 1.0 * 2 ** self._duck_fails) if self._duck_fails else 0.3)
+            self._over_cls = ""
+            self._unduck(reason="no words of its own" if quiet_for > 0.7 else "too long")
+        return None
+
+    def _check_over(self, audio: np.ndarray, token: float) -> None:
+        try:
+            if not self.stt_lock.acquire(timeout=0.4):
+                return
+            try:
+                text = self.stt.transcribe(audio) if self.stt is not None else ""
+            finally:
+                self.stt_lock.release()
+            text = "" if looks_like_hallucination(text) else text.strip()
+            now = time.monotonic()
+            spoken = [t for ts, t in list(self._spoken) if now - ts < 90]
+            if token == self._ducked_at:
+                self._over_result = (text, dialog.classify_overlap(text, spoken))
+        except Exception as e:  # pragma: no cover
+            self.log(f"over-check failed: {e}")
+        finally:
+            self._over_busy = False
+            self._over_next = time.monotonic() + 0.2
+
+    def _adapt_pause(self) -> None:
+        """How long a quiet moment must last to end your sentence depends on how the sentence stands: still open
+        (… "und", "äh", no full stop) waits longer, a clear question less."""
+        d = self.detector
+        if not d.in_speech or d.silence_seconds == 0.0:
+            return
+        text = ""
+        if self.spec is not None and self.spec.alive and self.spec.done.is_set():
+            text = self.spec.text
+        elif self._partial_last:
+            text = self._partial_last
+        wait = dialog.end_wait(text, self.pause)
+        d.end_silence_chunks = max(1, round(wait / CHUNK_SEC))
+        self.last_wait = wait
 
     def _partial_tick(self) -> None:
         """While you talk: understand what was said so far, about twice a second, and send it as `partial`."""
@@ -508,7 +637,7 @@ class Server:
                 self.emit("transcript", text="", kind="")
                 return
             j = judge(text, self.name)
-            self.emit("transcript", text=text, ms_stt=round(ms),
+            self.emit("transcript", text=text, ms_stt=round(ms), wait=round(self.last_wait, 2),
                       ms_after_end=round((time.monotonic() - self.t_end) * 1000) if self.t_end else None,
                       early=bool(spec is not None and spec.alive), **j.as_dict())
         except Exception as e:

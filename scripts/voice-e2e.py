@@ -213,13 +213,186 @@ def run_turn(sc: Sidecar, wav: Path, model: str, out: Path, tag: str, answer_wit
     return r
 
 
+def concat_wavs(parts: list, path: Path, gap_after_first: float = 0.0) -> Path:
+    """One WAV from several (16 kHz mono) parts, with `gap_after_first` seconds of silence after the first."""
+    chunks = []
+    for i, part in enumerate(parts):
+        with wave.open(str(part)) as w:
+            chunks.append(np.frombuffer(w.readframes(w.getnframes()), np.int16))
+        if i == 0 and gap_after_first > 0:
+            chunks.append(np.zeros(int(gap_after_first * 16000), np.int16))
+    audio = np.concatenate(chunks)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(audio.tobytes())
+    return path
+
+
+LONG_ANSWER = [
+    "Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche.",
+    "Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über zwei Millionen Einwohnern.",
+    "Sie liegt an der Seine und ist bekannt für den Eiffelturm, den Louvre und viele Cafés.",
+    "Im Frühling blühen die Kastanien entlang der Boulevards, und im Sommer sitzen die Leute abends draußen am Fluss.",
+    "Wer mit der Metro fährt, kommt schnell von einem Viertel ins nächste, und fast überall gibt es eine Bäckerei.",
+    "Und zum Schluss noch ein Tipp: Wer früh am Morgen zum Eiffelturm geht, hat ihn fast für sich allein.",
+]
+
+
+def say_all(sc: Sidecar, sentences: list[str]) -> int:
+    since = sc.mark()
+    for i, t in enumerate(sentences):
+        sc.send(cmd="say", text=t, first=i == 0)
+    return since
+
+
+def p11_session(out: Path, echo: float, wavs: dict, report: dict, checks: dict, only: set | None = None) -> None:
+    """Scenarios 1-3 at one echo strength: a long answer stays whole, a real interruption stops it,
+    a "mhm" over it does not."""
+    tag = f"echo{int(echo * 10):02d}"
+    sc = Sidecar(["--echo-gain", str(echo), "--pause", "0.9"])
+    r: dict = {"echo_gain": echo}
+    report[tag] = r
+
+    def want(n: int) -> bool:
+        return only is None or n in only
+
+    def complete(text: str) -> bool:
+        return "eiffelturm" in text.lower().replace("eiffeltum", "eiffelturm") and "allein" in text.lower()
+
+    def speak_long() -> int:
+        since = say_all(sc, LONG_ANSWER)
+        sc.wait("speaking", since, timeout=10, where=lambda e: e.get("on"))
+        return since
+
+    def save_and_read(since: int, name: str) -> str:
+        sc.send(cmd="save_out", path=str(out / f"p11-{tag}-{name}-out.wav"))
+        sc.wait("saved", since, timeout=10)
+        return transcribe_wav(out / f"p11-{tag}-{name}-out.wav")
+
+    try:
+        assert sc.wait("warm", timeout=180)[0], "the sidecar didn't get warm"
+        sc.wait("bridges", timeout=300)
+        sc.send(cmd="listen", mode="vad", barge_in=True, pause=0.9)
+        sc.wait("status", timeout=5)
+
+        if want(1):  # nobody talks: the long answer plays to its end, no matter how loud its own echo is
+            since = speak_long()
+            sc.wait("idle", since, timeout=90)
+            r["1_barge_in_events"] = len(sc.find("barge_in", since))
+            r["1_duck_events"] = len(sc.find("duck", since))
+            r["1_output_heard_by_whisper"] = heard = save_and_read(since, "1-long")
+            checks[f"{tag} 1 no barge-in while it talks alone"] = r["1_barge_in_events"] == 0
+            checks[f"{tag} 1 the answer is complete (last sentence in the output WAV)"] = complete(heard)
+            time.sleep(1.5)
+
+        if want(3):  # "mhm" and "ja, genau" over it: it carries on
+            since = speak_long()
+            time.sleep(2.5)
+            sc.send(cmd="feed", path=str(wavs["mhm"]), delay=0.0)
+            time.sleep(4.0)
+            sc.send(cmd="feed", path=str(wavs["jagenau"]), delay=0.0)
+            sc.wait("idle", since, timeout=90)
+            r["3_barge_in_events"] = len(sc.find("barge_in", since))
+            r["3_duck_events"] = len(sc.find("duck", since))
+            r["3_transcripts_made_of_it"] = [e.get("text") for _, e in sc.find("transcript", since)]
+            r["3_output_heard_by_whisper"] = heard3 = save_and_read(since, "3-mhm")
+            checks[f"{tag} 3 'mhm' and 'ja genau' do not stop it"] = r["3_barge_in_events"] == 0
+            checks[f"{tag} 3 ... and the answer is complete"] = complete(heard3)
+            checks[f"{tag} 3 ... and they are no next question"] = not any(r["3_transcripts_made_of_it"])
+            time.sleep(1.5)
+
+        if want(2):  # a real interruption with words
+            since = speak_long()
+            time.sleep(3.0)
+            sc.send(cmd="feed", path=str(wavs["interrupt"]), delay=0.0)
+            t_feed = time.monotonic()
+            t_b, b = sc.wait("barge_in", since, timeout=10)
+            onset = voice_onset(wavs["interrupt"])
+            checks[f"{tag} 2 a real interruption stops it"] = b is not None
+            if b:
+                ducks = [t for t, e in sc.find("duck", since) if e.get("on") and t >= t_feed]
+                r["2_ms_from_voice_to_quieter"] = round((ducks[0] - t_feed - onset) * 1000) if ducks else None
+                r["2_ms_from_voice_to_silence"] = round((t_b - t_feed - onset) * 1000)
+                r["2_barge_in"] = {k: b.get(k) for k in ("ms_stop", "ms_total", "text")}
+                # With 0.6 the room gives back the voice almost as loud as yours: volume cannot tell them apart,
+                # only AEC could (docs/PLAN.md 8). So the 1 s promise is made for a normal echo (0.3 and below).
+                if echo <= 0.31:
+                    checks[f"{tag} 2 stop within 1 s of the first word"] = r["2_ms_from_voice_to_silence"] < 1000
+                else:
+                    r["2_note"] = "echo this loud: stops, but not within 1 s (no echo cancellation); see docs/PLAN.md"
+                    checks[f"{tag} 2 stop within 2.5 s of the first word (very loud echo)"] = r["2_ms_from_voice_to_silence"] < 2500
+            t_tr, tr = sc.wait("transcript", since, timeout=30, where=lambda e: e.get("text"))
+            r["2_followup_heard"] = tr.get("text") if tr else None
+            checks[f"{tag} 2 what was said over it is the next question"] = bool(tr and "frage" in tr["text"].lower())
+            checks[f"{tag} 2 ... from its first word on"] = bool(tr and tr["text"].lower().startswith(("stopp", "stop")))
+            r["2_output_heard_by_whisper"] = save_and_read(since, "2-interrupt")
+        t0 = sc.events[0][0] if sc.events else 0
+        r["events"] = [{"t": round(t - t0, 2), **e} for t, e in sc.events if e.get("ev") in ("duck", "barge_in", "transcript")]
+    finally:
+        sc.close()
+
+
+def p11_thinking_pause(out: Path, wavs: dict, report: dict, checks: dict) -> None:
+    """(4) "... Wetter und" - 1.2 s of thinking - "wie spät ist es?": one message, not two."""
+    sc = Sidecar(["--pause", "0.9"])
+    r: dict = {}
+    report["4_thinking_pause"] = r
+    try:
+        assert sc.wait("warm", timeout=180)[0]
+        sc.wait("bridges", timeout=300)
+        sc.send(cmd="listen", mode="vad", barge_in=True, pause=0.9)
+        sc.wait("status", timeout=5)
+        since = sc.mark()
+        sc.send(cmd="feed", path=str(wavs["pause"]), delay=0.2)
+        sc.wait("transcript", since, timeout=40, where=lambda e: e.get("text"))
+        time.sleep(3.0)  # a second message would have come by now
+        trs = [e for _, e in sc.find("transcript", since) if e.get("text")]
+        r["transcripts"] = [{"text": e["text"], "wait": e.get("wait")} for e in trs]
+        checks["4 a 1.2 s pause after 'und' gives one message"] = len(trs) == 1
+        checks["4 ... with both halves in it"] = bool(trs) and "wetter" in trs[0]["text"].lower() and "spät" in trs[0]["text"].lower()
+        # for contrast, the same audio with the old fixed 0.5 s pause (the sidecar's own end rule, no adaptation)
+        sc.send(cmd="listen", mode="vad", barge_in=True, pause=0.5)
+    finally:
+        sc.close()
+
+
+def run_p11(out: Path, echoes: list[float], only: set | None = None) -> int:
+    out.mkdir(parents=True, exist_ok=True)
+    report: dict = {"p11": True, "checks": {}}
+    checks = report["checks"]
+    wavs = {
+        "interrupt": say_wav("Stopp, warte mal kurz, ich habe eine andere Frage.", out / "p11-in-interrupt.wav", "Anna"),
+        "mhm": say_wav("Mhm.", out / "p11-in-mhm.wav", "Anna"),
+        "jagenau": say_wav("Ja, genau.", out / "p11-in-jagenau.wav", "Anna"),
+    }
+    part1 = say_wav("Ich wollte noch wissen, wie das Wetter morgen wird und", out / "p11-in-pause-1.wav", "Anna")
+    part2 = say_wav("wie spät es eigentlich gerade ist?", out / "p11-in-pause-2.wav", "Anna")
+    wavs["pause"] = concat_wavs([part1, part2], out / "p11-in-pause.wav", gap_after_first=1.2)
+    for g in echoes:
+        p11_session(out, g, wavs, report, checks, only)
+    if only is None or 4 in only:
+        p11_thinking_pause(out, wavs, report, checks)
+    ok = all(checks.values())
+    (out / "p11-report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    print("\n".join(f"{'OK  ' if v else 'FAIL'} {k}" for k, v in checks.items()))
+    return 0 if ok else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "docs" / "voice-e2e"))
     ap.add_argument("--model", default="gemma4:12b")
+    ap.add_argument("--p11", action="store_true", help="Phase 11: no barge-in on echo, real interruption, 'mhm', thinking pause")
+    ap.add_argument("--echo-gain", type=float, nargs="*", default=[0.3, 0.6], help="with --p11: echo strengths to try")
+    ap.add_argument("--only", type=int, nargs="*", help="with --p11: just these scenarios (1 long answer, 2 interruption, 3 mhm, 4 thinking pause)")
     a = ap.parse_args()
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    if a.p11:
+        return run_p11(out, a.echo_gain, set(a.only) if a.only else None)
     report: dict = {"model": a.model, "turns": [], "checks": {}}
     checks = report["checks"]
 

@@ -1,0 +1,32 @@
+[
+  {
+    "agentID" : "553A8DC9-CE80-49B5-A8F4-DC1A3FB5A918",
+    "id" : "7D0EE88E-C74D-445D-BABA-6315AFCA0D4B",
+    "messages" : [
+      {
+        "attachments" : [
+          {
+            "bytes" : 108807,
+            "clipped" : false,
+            "id" : "4E4EA2B2-CF2D-4230-B338-51A5C66ACA52",
+            "kind" : "image",
+            "name" : "sailboat.png",
+            "stored" : "sailboat.png"
+          }
+        ],
+        "date" : "2026-12-09T21:30:28Z",
+        "id" : "1A3A2805-BF07-499E-AADB-DB4704B37F5D",
+        "role" : "user",
+        "text" : "What do you see in this picture? Describe it in two or three sentences."
+      },
+      {
+        "date" : "2026-12-09T21:30:28Z",
+        "id" : "24C70E85-7331-4031-971C-C87BEE213263",
+        "model" : "qwen4:35b-a3b-nvfp4",
+        "role" : "assistant",
+        "text" : "A flat-design vector illustration of a sailboat with a red sail on a dark blue lake at sunset. Behind the boat are purple mountains under a sky fading from purple to orange, with a pale sun on the right and three birds flying on the left. Gray horizontal lines suggest light reflections on the water."
+      }
+    ],
+    "updated" : "2026-12-09T21:30:43Z"
+  }
+]

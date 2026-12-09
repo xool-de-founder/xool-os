@@ -25,6 +25,8 @@ struct ToolCall: Identifiable {
 /// What has been said in one run, in the order it happened.
 enum AgentTurn {
     case user(String)
+    /// A question with pictures (JPEG), for a model that can see.
+    case picture(String, [Data])
     case assistant(String, [ToolCall])
     case result(ToolCall, String)
 }
@@ -101,6 +103,8 @@ extension AIClient {
                 switch turn {
                 case .user(let text):
                     messages.append(["role": "user", "content": text])
+                case .picture(let text, let images):
+                    messages.append(["role": "user", "content": AIMessage(role: .user, text: text, images: images).openAIContent])
                 case .assistant(let text, let calls):
                     var message: [String: Any] = ["role": "assistant", "content": text]
                     if !calls.isEmpty {
@@ -133,6 +137,9 @@ extension AIClient {
                 case .user(let text):
                     flush()
                     messages.append(["role": "user", "content": text])
+                case .picture(let text, let images):
+                    flush()
+                    messages.append(["role": "user", "content": AIMessage(role: .user, text: text, images: images).anthropicContent])
                 case .assistant(let text, let calls):
                     flush()
                     var blocks: [[String: Any]] = []

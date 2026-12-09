@@ -41,6 +41,8 @@ final class ChatRuntime: ObservableObject {
 
     static func systemPrompt(for agent: Agent) -> String {
         var text = "You are \(agent.name), an assistant inside Xool OS, a web browser on the user's Mac. Answer in the language the user writes in. Be brief and concrete, and don't use emoji. Write a link only as [Title](address) with a real title."
+        // Quick answers: a question with a few clear choices gets buttons in the thread.
+        text += " When you ask the user a question that has a few clear answers, put those answers alone on the very last line of your message as [[First answer | Second answer]] (two to four, each a few words, in the user's language), and write that line only then."
         // Jarvis hears and speaks. Without this he says he can't, when dictated text arrives.
         text += "\n\n" + VoiceBridge.shared.abilities
         let own = agent.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -50,18 +52,20 @@ final class ChatRuntime: ObservableObject {
 
     /// `decision` is the instant judgement of a spoken sentence (no model asked); `spoken`: the
     /// answer will be read aloud, so a quick voice model may answer a plain question.
-    func send(_ text: String, in threadID: UUID, decision given: Decision? = nil, spoken: Bool = false) {
+    func send(_ text: String, in threadID: UUID, decision given: Decision? = nil, spoken: Bool = false, attachments: [Attachment] = []) {
         let store = AgentStore.shared
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !thinking.contains(threadID), let thread = store.thread(threadID),
+        guard !text.isEmpty || !attachments.isEmpty, !thinking.contains(threadID), let thread = store.thread(threadID),
               let agent = store.agent(thread.agentID) else { return }
         store.mutate(threadID) {
-            $0.messages.append(ChatMessage(role: .user, text: text))
+            var mine = ChatMessage(role: .user, text: text)
+            if !attachments.isEmpty { mine.attachments = attachments }
+            $0.messages.append(mine)
             $0.messages.append(ChatMessage(role: .assistant, text: ""))
         }
-        let history = (store.thread(threadID)?.messages ?? [])
-            .dropLast()
-            .filter { !$0.text.isEmpty }
+        // The thread so far, without the empty answer that is about to be written. Pictures and files are read per model below.
+        let past = Array((store.thread(threadID)?.messages ?? []).dropLast())
+        let history = past.filter { !$0.text.isEmpty }
             .map { AIMessage(role: $0.role == .user ? .user : .assistant, text: $0.text) }
         let system = Self.systemPrompt(for: agent) + (extra[threadID].map { "\n\n" + $0 } ?? "")
         // "/name rest": a skill of this agent's, called by hand.
@@ -95,6 +99,16 @@ final class ChatRuntime: ObservableObject {
                     return
                 }
                 AgentStore.shared.mutate(threadID) { $0.messages[$0.messages.count - 1].model = choice.label }
+                // Pictures as pictures for a model that can see, their text for one that can't.
+                let hasPictures = past.contains { ($0.attachments ?? []).contains { $0.kind == .image } }
+                let sees = hasPictures ? await VisionCheck.canSee(choice) : true
+                let history = hasPictures || past.contains(where: { !($0.attachments ?? []).isEmpty })
+                    ? await AttachmentStore.history(past, thread: threadID, vision: sees) : history
+                if hasPictures, !sees {
+                    AgentStore.shared.mutate(threadID) {
+                        $0.messages[$0.messages.count - 1].note = "\(choice.label) can't look at pictures, so I read the text in it. Pick a model with vision to see the picture itself."
+                    }
+                }
                 if withTools, provider.takesTools {
                     do {
                         try await AgentRuntime.shared.run(threadID: threadID, agent: agent, choice: choice, provider: provider,
@@ -179,7 +193,11 @@ final class ChatRuntime: ObservableObject {
 
     /// What happened and what to do, in plain words.
     static func explain(_ error: Error, provider: AIProvider?) -> String {
-        if case AIError.unreachable = error, let provider, provider.isLocal {
+        if case AIError.unreachable(let why) = error, let provider, provider.isLocal {
+            // Too slow is not "off": a model busy with another app's long request answers nothing for a minute (Phase 11).
+            if why == AIClient.reason(URLError(.timedOut), provider) {
+                return "\(provider.name) took too long to answer. It may be busy with another app's request. Send again in a moment."
+            }
             return "\(provider.name) isn't running. Start \(provider.name), then send again."
         }
         if case AIError.http(let status, _) = error, status == 401 || status == 403, let provider {

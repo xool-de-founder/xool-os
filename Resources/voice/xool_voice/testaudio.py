@@ -30,6 +30,21 @@ class NullPlayer:
         self.t0 = time.monotonic()
         self._segs: list[list] = []  # [start, audio]  (monotonic seconds, float32)
         self._lock = threading.Lock()
+        self.gain = 1.0
+        self._gain_log: list[tuple[float, float]] = [(0.0, 1.0)]  # (monotonic time, gain) – ducking, for echo and recording
+
+    def set_gain(self, gain: float) -> None:
+        self.gain = float(gain)
+        self._gain_log.append((time.monotonic(), self.gain))
+
+    def _gain_at(self, t: float) -> float:
+        g = 1.0
+        for when, value in self._gain_log:
+            if when <= t:
+                g = value
+            else:
+                break
+        return g
 
     def play(self, audio, on_start=None):
         now = time.monotonic()
@@ -47,6 +62,7 @@ class NullPlayer:
     def stop(self):
         now = time.monotonic()
         self._until = 0.0
+        self.set_gain(1.0)
         with self._lock:
             for seg in self._segs:
                 keep = int(max(0.0, now - seg[0]) * self.sample_rate)
@@ -73,7 +89,7 @@ class NullPlayer:
                 lo, hi = max(0, off), min(n, off + len(audio))
                 if hi > lo:
                     out[lo:hi] += audio[lo - off:hi - off]
-        return out
+        return out * self._gain_at(t_start + seconds / 2)
 
     def first_sound_at(self) -> float | None:
         with self._lock:
@@ -92,6 +108,12 @@ class NullPlayer:
             for s, a in segs:
                 off = max(0, int((s - t0) * self.sample_rate))
                 audio[off:off + len(a)] += a[: max(0, len(audio) - off)]
+            # The ducking that was applied while it played.
+            block = max(1, int(0.02 * self.sample_rate))
+            for i in range(0, len(audio), block):
+                g = self._gain_at(t0 + i / self.sample_rate)
+                if g != 1.0:
+                    audio[i:i + block] *= g
         with wave.open(path, "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)

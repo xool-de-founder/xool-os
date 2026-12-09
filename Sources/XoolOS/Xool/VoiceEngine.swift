@@ -14,6 +14,10 @@ struct Heard: Equatable {
     var named = false
     /// Milliseconds Whisper took.
     var ms = 0
+    /// Milliseconds from the end of your sentence to this text (the quiet that ended it comes before).
+    var afterEnd = 0
+    /// How long the quiet had to last before the sentence counted as finished (seconds).
+    var wait = 0.0
 }
 
 /// What an engine tells the bridge.
@@ -22,8 +26,8 @@ enum VoiceEvent {
     case loading(String)
     /// You started talking (the key went down, or the VAD heard you).
     case speechStart
-    /// You talked over the voice: it is already silent.
-    case bargeIn
+    /// You talked over the voice with words of your own: it is already silent. The text is what was heard.
+    case bargeIn(String)
     /// What you said; `kind` is the situation ("frage", "befehl", …) for a bridge phrase.
     case transcript(String, Heard)
     /// What you have said so far in the sentence that is still going (live text).
@@ -177,16 +181,17 @@ final class SidecarEngine: VoiceEngine {
                 onEvent?(.transcript(json["text"] as? String ?? "", Heard(
                     kind: json["kind"] as? String ?? "", route: json["route"] as? String ?? "",
                     tools: json["tools"] as? Bool ?? false, named: json["named"] as? Bool ?? false,
-                    ms: (json["ms_stt"] as? NSNumber)?.intValue ?? 0)))
+                    ms: (json["ms_stt"] as? NSNumber)?.intValue ?? 0,
+                    afterEnd: (json["ms_after_end"] as? NSNumber)?.intValue ?? 0, wait: (json["wait"] as? NSNumber)?.doubleValue ?? 0)))
             case "warm": onEvent?(.warm)
             case "wake": onEvent?(.wake)
             case "speaking": onEvent?(.speaking(json["on"] as? Bool ?? false))
             case "idle": onEvent?(.idle)
             case "bridge": onEvent?(.bridge(json["text"] as? String ?? ""))
-            case "sound", "barge_in", "bridges", "saved":
+            case "sound", "barge_in", "bridges", "saved", "duck":
                 if Store.testing { FileHandle.standardError.write(Data("voice \(ev): \(json)\n".utf8)) }
                 VoiceBridge.log("sidecar \(ev) \(json)")
-                if ev == "barge_in" { onEvent?(.bargeIn) }
+                if ev == "barge_in" { onEvent?(.bargeIn(json["text"] as? String ?? "")) }
             case "error": onEvent?(.error(json["text"] as? String ?? "Voice error", mic: json["mic"] as? Bool ?? false, fatal: json["fatal"] as? Bool ?? false))
             default: break
             }

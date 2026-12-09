@@ -100,7 +100,7 @@ final class OllamaCatalog: ObservableObject {
     }
 
     /// The models a voice does best with, quick ones first (from jarvis-on-nod's MODEL_PREFERENCE).
-    static let voicePreference = ["qwen3.6:35b-a3b", "qwen3-30b", "qwen3:30b", "gemma4:12b", "qwen3.6:35b", "qwen3.5:35b", "gpt-oss:20b",
+    static let voicePreference = ["qwen4:35b-a3b", "qwen3.6:35b-a3b", "qwen3-30b", "qwen3:30b", "gemma4:12b", "qwen3.6:35b", "qwen3.5:35b", "gpt-oss:20b",
                                   "gemma4", "qwen3.6", "qwen3.5:27b", "qwen3.5", "qwen3"]
 
     /// The quickest good model installed for a spoken answer, if any is on the list.

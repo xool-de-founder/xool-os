@@ -73,7 +73,7 @@ def main(argv=None) -> int:
     p.add_argument("--whisper")
     p.add_argument("--language", default="de", help="what you speak (Whisper language code)")
     p.add_argument("--speed", type=float, default=1.05)
-    p.add_argument("--pause", type=float, default=0.5)
+    p.add_argument("--pause", type=float, default=0.9, help="seconds of quiet that end a sentence (adaptive: 2x when it is still open)")
     p.add_argument("--name", default="Jarvis", help="the assistant's name (for \"was I addressed?\")")
     p.add_argument("--record", action="store_true", help="tests: keep what would be played (save_out)")
     p.add_argument("--fake-mic", action="store_true", help="tests: no microphone, WAV files via feed")

@@ -495,6 +495,54 @@ Nutzer-Feedback nach Phase 9 (2026-11-27, Bilder `docs/review/p10-jarvis-thread-
 
 ---
 
+### Phase 11 – Gespräch ohne Abbrüche, Thread wie ein Messenger, Bilder und Dateien
+
+Anlass: Test am 2026-12-09 (Voice-Log `~/Library/Logs/Xool/voice.log`, 20:47–20:53). Jarvis bricht beim Sprechen immer wieder ab, ein Gespräch entsteht nicht. Befund aus dem Log:
+
+- **Falsches Barge-in.** Mehrmals `barge_in` (ms_total 400) mitten in Jarvis' Antwort. Danach folgt `speechStart`, aber **kein** `partial` und kein `transcript`: Es hat niemand gesprochen. Wahrscheinlich hat das Mikrofon Jarvis' eigene Stimme aus dem Lautsprecher (Echo) oder ein Geräusch gehört. Die Regel „5 von 12 Blöcken lauter als das Echo“ (`server.py`, `_echo_ok`) reicht nicht.
+- **Zu kurze Pause am Satzende.** 0,5 s (`--pause`, `set_mode`). Wer kurz überlegt („Also ich habe … äh …“), wird mitten im Gedanken abgeschnitten.
+- **Langsam bis zum ersten Satz.** Adressaten-Prüfung 1830 ms über `gemma4:12b`, obwohl Live in Jarvis' eigenem Thread läuft. Erster Satz nach 7719 ms.
+- **Rätselhaft.** Etwa alle 45 s `speaking(true)` mit wachsendem `sound ms` (59695, 108346, 154352 …), aber ohne `say:`-Zeile. Ursache finden: Phrase „Ich bin noch dran“, Thinker oder eine hängende Wiedergabe? Danach beheben.
+
+Referenzbild für den Thread: `docs/review/p11-thread-referenz.webp` (Messenger-Thread aus einer anderen App). Nur das Muster übernehmen, keine Marke, kein Logo, keine Texte.
+
+**A. Barge-in nur bei echten Worten**
+- Zweistufig: Erkennt der VAD eine Stimme über Jarvis, wird die Ausgabe zuerst **leiser** (Ducking auf ca. 30 %), nicht gestoppt. Erst wenn innerhalb von ca. 0,7 s ein `partial` mit mindestens zwei Wörtern kommt, das **nicht** zu dem passt, was Jarvis gerade sagt (Textvergleich mit dem laufenden Satz, fuzzy), wird gestoppt und die Generierung abgebrochen. Sonst geht es in voller Lautstärke weiter, ohne Wiederholung und ohne Lücke.
+- Rückmeldelaute („mhm“, „ja“, „okay“, „genau“) während Jarvis spricht unterbrechen nicht und werden nicht zur neuen Frage.
+- Echtes Echo-Löschen: Prüfen und, wenn machbar, umsetzen, dass das Mikrofon in Swift über `AVAudioEngine` mit `setVoiceProcessingEnabled(true)` (Apple-AEC) aufgenommen und als PCM an den Sidecar gegeben wird, statt `sounddevice` im Sidecar. Wenn das in dieser Phase zu groß ist: begründen, in 8. Offene Punkte lassen und A ohne AEC fertig machen.
+
+**B. Ausreden lassen**
+- Pause am Satzende adaptiv: Grundwert 0,9 s. Endet der Teiltext offen (auf „und“, „also“, „äh“, „ähm“, „weil“, „dass“, Komma, ohne Satzzeichen), bis 1,8 s warten. Klar abgeschlossene Frage („…?“): 0,7 s. Wert in Einstellungen › Voice („Wait before answering“: Short / Normal / Long).
+- Spricht man innerhalb der Wartezeit weiter, wird der Teiltext fortgesetzt, nicht als zweite Nachricht abgeschickt.
+
+**C. Schneller zum ersten Satz**
+- Live in Jarvis' eigenem Thread: keine Adressaten-Prüfung (alles ist an ihn gerichtet). Nur außerhalb (Weckwort, Gesprächsmodus ohne offenen Thread) prüfen, dann mit dem schnellsten lokalen Modell (z. B. `qwen3.5:2b`), Ziel unter 400 ms.
+- Sprachmodell für gesprochene Antworten: Standard auf `qwen4:35b-a3b-nvfp4` (MoE, 3B aktiv, multimodal, Tools), falls installiert. Erster Satz messen und im Log ausgeben. Ziel: Brücke unter 300 ms, erster echter Satz unter 2,5 s.
+
+**D. Thread wie ein Messenger** (gilt für alle Agent-Threads, Layout-Vertrag 8.1 wird dafür geändert, vom Nutzer so gewünscht)
+- Oben mittig bleibt das **Gesicht des Agents** (AgentAvatar), darunter der Name in einer kleinen Kapsel, wie im Referenzbild. Links oben ein runder Menü-Knopf (Threads/Agents). Kein „Einladen“-Knopf.
+- Nachrichten als Blasen: eigene rechts (Akzentfarbe, weiße Schrift), Agent links (dunkelgraue Fläche, großer Radius ca. 22 pt). Aufeinanderfolgende Blasen desselben Absenders mit kleinem Abstand.
+- Zeitstempel als zentrierte, gedämpfte Trenner, wenn zwischen Nachrichten mehr als ca. 10 Minuten liegen.
+- Fragen des Agents mit Auswahl: Antwort-Chips mit gestricheltem Rand in der Agent-Blase (Klick schickt den Text als eigene Nachricht). Dafür ein kleines Format im Modell-Output (z. B. eine Zeile `[[Ja, beides korrigieren | Nein, später]]`) und Prompt-Hinweis.
+- Werkzeug-Schritte und Live-Blase passen sich dem Stil an (dezent, gedämpft, keine Kästen).
+- Eingabe als Kapsel unten: links „+“ (Anhänge), Mitte „Message“, rechts Mikrofon/Wellenform (Live). Keine Tab-Leiste.
+- Markdown (ChatText aus Phase 10) bleibt in den Blasen.
+
+**E. Bilder und Dateien**
+- „+“ öffnet: Foto/Bild, Datei, Bildschirmfoto der aktuellen Seite. Außerdem Drag & Drop in den Thread und Einfügen mit ⌘V.
+- Vorschau über der Eingabe (Miniaturen mit ×), nach dem Senden in der eigenen Blase (Bild als Miniatur, Datei als Zeile mit Symbol, Name, Größe; Klick öffnet QuickLook).
+- Bilder gehen bei einem Modell mit `vision`-Fähigkeit (Ollama `/api/show` → `capabilities`) als Bild an das Modell (Ollama `images`, Cloud-Anbieter in ihrem Format). Ohne Vision: Hinweis in der Blase und Text per Vision-OCR.
+- Dateien: Text/PDF/Code per vorhandenem Ingest (PDFKit, OCR) als Kontext anhängen, mit Längengrenze und Hinweis bei Kürzung. Anhänge werden im Thread gespeichert (Application Support/Xool), nichts verlässt den Mac außer an ein gewähltes Cloud-Modell.
+- Im Live-Modus: „Was siehst du auf dem Bild?“ funktioniert mit dem zuletzt angehängten Bild.
+
+**Fertig, wenn:**
+- Automatisiert (WAV-Mikrofon, `scripts/voice-e2e.py`, `--echo-gain`): (1) Jarvis spricht eine lange Antwort bei Echo-Stärke 0,3 und 0,6 → **kein** Barge-in, Antwort komplett. (2) Echte Unterbrechung mit Worten → Stopp unter 1 s, das Gesagte wird die nächste Frage. (3) „mhm“ während der Antwort → kein Stopp. (4) Satz mit 1,2 s Denkpause nach „und“ → **eine** Nachricht, nicht zwei. Protokolle in `docs/voice-e2e/p11-*`.
+- Das 45-s-Rätsel ist erklärt und behoben (Log-Beleg).
+- Latenzen (Brücke, erster Satz) gemessen und in der Status-Notiz.
+- Bilder des Threads im neuen Stil (Profil „shots“): Gesicht oben mittig, Blasen, Zeitstempel, Chips, Kapsel-Eingabe, Bild-Anhang mit Antwort von Qwen 4, die den Bildinhalt beschreibt. In `docs/shots/p11-*`.
+- XCTest für Pausenlogik, Echo-Textvergleich, Chip-Parser, Anhang-Kodierung.
+- Release-Build grün, `docs/PLAN.md` mit „Stand Phase 11“ und Mikrofon-Checkliste, committet und gepusht.
+
 ## 7. Qualitätsboden (gilt für jede Phase)
 
 - Kontrast ≥ 4.5:1 für Text, Fokusring immer sichtbar, alle Icon-Knöpfe mit Accessibility-Label.

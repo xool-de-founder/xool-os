@@ -543,6 +543,55 @@ Referenzbild für den Thread: `docs/review/p11-thread-referenz.webp` (Messenger-
 - XCTest für Pausenlogik, Echo-Textvergleich, Chip-Parser, Anhang-Kodierung.
 - Release-Build grün, `docs/PLAN.md` mit „Stand Phase 11“ und Mikrofon-Checkliste, committet und gepusht.
 
+---
+
+### Phase 12 – Jarvis hört sich nicht mehr selbst, Live per Tastenkürzel, Videos auf Zuruf
+
+Anlass: Test am 2026-12-09 mit echtem Mikrofon neben den Lautsprechern (Thread im Bildschirmfoto des Nutzers). Befund:
+
+- **Jarvis hört sich selbst.** Teile dessen, was Jarvis gesagt hat, landeten als Eingabe des Nutzers im Thread. Ursache im Code: Es gibt kein echtes Echo-Löschen, nur ein Lautstärke-Gate (`server.py`, `_echo_ok`), den Wortvergleich beim Barge-in (`dialog.classify_overlap`) und 0,4 s Sperre nach dem Sprechen (`_mic_loop`, `last_voice`). Normale Transkripte nach dem Sprechen werden **nicht** gegen das Gesagte geprüft. Raumhall und Bluetooth-Latenz sind länger als 0,4 s, also rutscht der Schluss von Jarvis' Satz als neue Äußerung durch.
+- **„Spiel das erste Video ab“ scheitert.** Auf der YouTube-Ergebnisseite antwortete Jarvis „Ich kann das Video leider nicht direkt abspielen“. `media_play` startet „das erste Video auf der Seite“. Auf einer Ergebnisseite gibt es aber kein laufendes `<video>`, nur Links (und höchstens die Hover-Vorschau). Dazu kommt, dass die gesprochene Antwort vermutlich ohne Werkzeuge lief (Route `wissen`).
+- **Live nur per Maus.** Live-Modus geht nur über den Wellenform-Knopf.
+
+Grundsatz Duplex: Ohren, Mund und Kopf laufen schon getrennt (Mikrofon-Thread, Sprech-Thread, Agent und Thinker in der App). Das eigentliche Problem ist nur, dass die Ohren den Mund hören. Mit echtem Echo-Löschen bleiben die Ohren offen, während Jarvis spricht. Dann braucht es kein Abschalten des Mikrofons und keine zweite „Instanz“.
+
+**A. Echtes Echo-Löschen im Sidecar (mit Referenzsignal)**
+- Nicht über Apples Voice Processing (geht nur, wenn dieselbe Engine abspielt, siehe 8. Offene Punkte), sondern im Sidecar selbst. Der `Player` weiß genau, was er an die Lautsprecher schickt. Diese Ausgabe als Referenz (auf 16 kHz resampelt, mit Zeitstempeln aus `outputBufferDacTime`/`inputBufferAdcTime` von sounddevice) zusammen mit dem Mikrofon in einen echten AEC geben, also WebRTC AEC3 mit Delay-Schätzung, Rauschunterdrückung und AGC.
+- Bibliothek: zuerst `livekit` (`livekit.rtc.AudioProcessingModule(echo_cancellation=True, noise_suppression=True, high_pass_filter=True)`, fertige macOS-arm64-Wheels, Rahmen von 10 ms: `process_reverse_stream` für die Lautsprecher, `process_stream` für das Mikrofon). Falls das nicht installierbar ist oder nicht trägt: eine andere WebRTC-APM-Bindung oder `speexdsp`. Entscheidung und Messung in die Status-Notiz. In `requirements.txt` und `scripts/xool-setup.sh` aufnehmen. Fehlt die Bibliothek, gilt der bisherige Weg (Gate plus Wortvergleich) weiter, mit Log-Zeile.
+- Umbau: Mikrofonblöcke (512 Samples) in 10-ms-Rahmen (160) puffern, durch den AEC, dann wieder zu 512 für VAD und Whisper. Die Referenz kommt aus dem Player-Callback in einen Ringpuffer (auch Brücken-Phrasen und geduckte Ausgabe, also nach der Gain-Rampe).
+- Mit AEC: Barge-in-Schwelle senken (das Gate misst das bereinigte Signal), Ducken bleibt als zweite Sicherung, die 0,4-s-Sperre wird zur gemessenen Hallzeit (Rest-Echo nach AEC).
+- `FakeMic` realistisch machen: Echo mit Verzögerung (60–150 ms) und kurzem Hall (einfaches Faltungs-Impulsmodell), damit der Test nicht trivial linear ist.
+
+**B. Echo-Filter auf Textebene (auch mit AEC)**
+- Jedes Transkript, das während Jarvis' Sprechen oder bis 2 s danach **begonnen** hat, wird mit dem verglichen, was Jarvis in den letzten 30 s gesagt hat (`dialog.strip_echo`, neue reine Funktion, unscharf wie `novel_tokens`). Steckt es zu ≥ 70 % als zusammenhängendes Stück in Jarvis' Text und bleiben weniger als 2 eigene Inhaltswörter übrig, wird es verworfen (Log `echo dropped: …`, Ereignis `echo{text}`). Sonst geht nur der eigene Teil weiter, wenn der Echo-Teil am Anfang steht.
+- Absichtlich nicht verwerfen: Antworten, die Jarvis' Worte aufgreifen („ja, spiel das erste Video ab“ nach „Soll ich das Video abspielen?“). Deshalb zählt „zusammenhängendes Stück“ und der Zeitbezug, nicht einzelne gleiche Wörter. Tests mit genau solchen Paaren.
+- Whisper-Halluzinationen bleiben über `looks_like_hallucination` gefiltert.
+
+**C. Tastenkürzel für Live**
+- Globales Kürzel aus zwei Tasten, Standard **⌥J** (J wie Jarvis), funktioniert auch, wenn eine andere App vorn ist. Es schaltet Live in Jarvis' Thread ein und aus (`VoiceBridge.toggleLive`, öffnet den Thread, wenn er zu ist). Gehalten länger als 0,4 s: Push-to-Talk, solange gedrückt.
+- `HotKey.swift` kann heute nur eine Taste (feste ID 1, Launcher). Verallgemeinern auf mehrere benannte Kürzel (Launcher, Live), gleiche Signatur, eigene IDs, ein Handler.
+- Einstellungen › Voice: „Live shortcut“ mit demselben Aufnahmefeld wie beim Launcher (`LauncherKeyBox`-Muster), Konfliktprüfung mit `HotKey.usedByMacOS` und mit dem Launcher-Kürzel. Eintrag in `SettingsIndex` (Suchwörter: shortcut, hotkey, live, voice, jarvis).
+- Tooltip am Wellenform-Knopf nennt das Kürzel („Live (⌥J)“).
+
+**D. Videos auf Zuruf abspielen**
+- Neues Werkzeug `media_play_result` (oder `media_play` mit `index`): Auf einer Ergebnis- oder Übersichtsseite (YouTube-Suche, Kanal, Startseite, auch andere Seiten mit Video-Kacheln) das n-te Video (`index`, 1 = erstes, Werbung und Shorts-Regale überspringen) öffnen, dann im selben Tab abspielen und warten, bis es wirklich läuft (`currentTime` steigt). Rückgabe: Titel und ob es läuft.
+- Ist schon ein Video-Tab offen und angepinnt, wird dieser benutzt (Tab-Wiederverwendung aus Phase 10). „Das erste Video“ bezieht sich auf die zuletzt gezeigte Ergebnisseite.
+- Ausweichweg über die Tastatur, wie vom Nutzer gewünscht: neues Werkzeug `browser_key` (Tab, Shift-Tab, Enter, Leertaste, Pfeile, `k`/`f` für YouTube) im fixierten bzw. aktiven Tab. Auf einer Ergebnisseite setzt es den Fokus vor das erste Video, sodass Tab bei den Videos anfängt (erst Fokus auf den ersten Ergebnis-Link, dann Tab/Enter). So kommt auch der Nutzer selbst mit Tab sofort zu den Videos.
+- Werkzeug-Pflicht: Wörter wie „abspielen“, „spiel“, „starte“, „play“, „Video“, „Pause“, „Vollbild“ im Live-Modus erzwingen die Werkzeug-Route (Sidecar `urteil.py`: `browser`; App: `needsTools`), auch wenn das kleine Modell `wissen` sagt. Die Sperre gegen „kann ich nicht“ (`AgentRuntime`) greift auch im Sprachweg (`VoiceBridge`).
+
+**E. Kleines lokales Entscheidungsmodell im Hintergrund**
+- Die Rolle gibt es schon (`DecisionModel`, nimmt sonst das kleinste Ollama-Modell). Neu: ein ausdrücklich **sehr kleines** Modell als Standard empfehlen und in der Einrichtung anbieten (z. B. Qwen ≤ 1 B oder Gemma ≤ 1 B in Ollama, lokal heruntergeladen, < 1 GB). Welches genau, misst die Session (Ziel: Entscheidung < 150 ms warm, JSON zuverlässig auf 30 deutschen Beispielsätzen). Das Modell bleibt geladen (`keep_alive`), wird beim Live-Start angewärmt.
+- Erweitern: Die Entscheidung liefert zusätzlich `route` (`wissen`/`web`/`browser`/`brain`/`media`) und ob die Äußerung an Jarvis gerichtet ist. Damit ersetzt sie im Live-Modus die langsameren Prüfungen. `useful` darf im Live-Modus immer wahr sein. Weiterhin gilt: Fehler, Zeitüberschreitung (Live: 400 ms) oder kein Modell heißt Standardroute, nie eine Sperre.
+- Modelle › Rollen: „Decision“ zeigt das empfohlene kleine Modell mit „Download“, wenn es fehlt (vorhandener Ollama-Pull-Weg).
+
+**Fertig, wenn:**
+- Automatisiert (`scripts/voice-e2e.py --p12`, WAV-Mikrofon, Echo mit Verzögerung und Hall bei 0,3 / 0,6 / 0,9): (1) lange Antwort: kein Barge-in, **kein** Transkript aus Jarvis' Stimme im Thread. (2) Echte Unterbrechung: Stopp unter 1 s auch bei 0,6, erstes Wort bleibt erhalten. (3) „mhm“ stoppt nicht. (4) Antwort, die Jarvis' Worte aufgreift, wird **nicht** verworfen. Messung: Restecho in dB mit und ohne AEC. Protokolle `docs/voice-e2e/p12-*`.
+- Python-Tests für `strip_echo` und das Rahmen-Puffern, XCTest für mehrere Hotkeys, Kürzel-Konflikt, Medien-Werkzeug-Route, `DecisionModel.parse` mit `route`.
+- In der echten App: YouTube-Suche „Ich bin Fabian“, dann gesprochen „Spiel das erste Video ab“: Das Video läuft (Bildschirmfoto `docs/shots/p12-video-plays.png` mit laufender Zeit, Log mit `media_play_result`). Tab nach `browser_key` landet auf dem ersten Video.
+- ⌥J schaltet Live aus einer anderen App heraus an und aus (Log-Beleg), Einstellung sichtbar (`docs/shots/p12-settings-shortcut.png`).
+- Entscheidungsmodell: Name, Größe, gemessene Latenz und Trefferquote in der Status-Notiz.
+- Release-Build grün, „Stand Phase 12“ mit Mikrofon-Checkliste (Lautsprecher laut, Jarvis spricht lange, nichts davon landet im Thread), committet und gepusht.
+
 ## 7. Qualitätsboden (gilt für jede Phase)
 
 - Kontrast ≥ 4.5:1 für Text, Fokusring immer sichtbar, alle Icon-Knöpfe mit Accessibility-Label.
@@ -556,7 +605,7 @@ Referenzbild für den Thread: `docs/review/p11-thread-referenz.webp` (Messenger-
 - Name/Bundle-ID final (`com.xool.os`?) und Signier-Team.
 - Ob Search-Sync (iCloud) später mit eigenem Container zurückkommt.
 - Lizenz der Voice-Modelle (Piper-Stimmen) für die Weitergabe im Bundle prüfen. Piper selbst ist GPL-3.0 (siehe `THIRD_PARTY_NOTICES.md`), das Weckwort-Modell `hey_jarvis` nur nichtkommerziell.
-- Echtes Echo-Löschen (Voice Processing) für den Gesprächsmodus mit Lautsprechern (Stand Phase 9). In Phase 11 geprüft und bewusst nicht umgesetzt: Apples AEC (`AVAudioEngine`, `setVoiceProcessingEnabled(true)`) löscht nur, was **dieselbe** Engine abspielt. Jarvis' Stimme spielt aber der Python-Sidecar über `sounddevice` ab. Nur das Mikrofon nach Swift zu holen, brächte also nichts. Es müssten Aufnahme **und** Wiedergabe nach Swift (PCM-Kanal neben dem JSON-Protokoll in beide Richtungen, Resampling 16/22,05 kHz, Barge-in-Rampe und Aufnahme für die Tests neu). Das ist eine eigene Phase. Bis dahin: zweistufiges Barge-in (Phase 11 A). Folge: Bei starkem Echo (0,6) stoppt eine echte Unterbrechung erst nach 1–2,5 s statt unter 1 s, mit Kopfhörern oder leisem Lautsprecher (≤ 0,3) unter 1 s.
+- Echtes Echo-Löschen (Voice Processing) für den Gesprächsmodus mit Lautsprechern (Stand Phase 9). In Phase 11 geprüft und bewusst nicht umgesetzt: Apples AEC (`AVAudioEngine`, `setVoiceProcessingEnabled(true)`) löscht nur, was **dieselbe** Engine abspielt. Jarvis' Stimme spielt aber der Python-Sidecar über `sounddevice` ab. Nur das Mikrofon nach Swift zu holen, brächte also nichts. Es müssten Aufnahme **und** Wiedergabe nach Swift (PCM-Kanal neben dem JSON-Protokoll in beide Richtungen, Resampling 16/22,05 kHz, Barge-in-Rampe und Aufnahme für die Tests neu). Das ist eine eigene Phase. Bis dahin: zweistufiges Barge-in (Phase 11 A). Phase 12 A löst es stattdessen im Sidecar mit WebRTC-AEC und der Player-Ausgabe als Referenz. Folge: Bei starkem Echo (0,6) stoppt eine echte Unterbrechung erst nach 1–2,5 s statt unter 1 s, mit Kopfhörern oder leisem Lautsprecher (≤ 0,3) unter 1 s.
 - Das XCTest-Target kompiliert als Ganzes nicht: fünf Testdateien aus der Search-Zeit (`PairSeparateTests`, `PeekReloadTests`, `NotificationTabTests`, `PDFExportTests`, `PageSaveTests`, vielleicht weitere) benutzen noch `Search.Tab` und Ähnliches (Stand Phase 0: „XCTest needs Xcode, not run here“). Phase-11-Tests laufen deshalb in einem Paket nur mit ihrer Datei. Aufräumen (`XoolOS.Tab`) ist eine eigene Aufgabe.
 
 ---

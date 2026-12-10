@@ -37,6 +37,10 @@ _BROWSER = re.compile(
     r"(\b(oeffne|offne|geh|gehe|ruf|rufe|mach|mache|navigier\w*|klick\w*|fuell\w*|full\w*)\b.*\b(seite|website|webseite|tab|link|adresse|url|browser|mail|mails|posteingang|kalender|youtube|github|amazon|linkedin|google|wikipedia)\b|"
     r"\boeffne\b|\bauf (die |der )?(seite|website)\b|\b\w+\.(com|de|org|net|io|ai|app)\b|"
     r"\b(im )?browser\b|\bneuen tab\b|\bschau (dir|mal) (die )?(seite|website)\b)", re.I)
+#: Playing, pausing, full screen: always the browser's tools (Phase 12: "spiel das erste Video ab" must never be
+#: answered from knowledge, where the model has no tools and says it can't).
+_MEDIA = re.compile(
+    r"\b(abspiel\w*|spiel\w*\b.{0,40}\b(ab|video\w*|lied|song|musik|film|folge)|(starte?|start|oeffne|zeig\w*|mach)\b.{0,40}\bvideo\w*|video\w* (an|ab|starten|abspielen|anmachen)|play|pausier\w*|pause\b|anhalten|vollbild|full ?screen|weiterspielen|weiter abspielen|stummschalten|ton aus|naechste\w* video|das (erste|zweite|dritte|letzte|naechste) video)\b", re.I)
 _WEB = re.compile(
     r"\b(aktuell\w*|neueste\w*|neuesten|nachrichten|news|schlagzeilen|wetter|vorhersage|"
     r"temperatur|preis\w*|kosten|kurs|aktie\w*|bitcoin|boerse|gewonnen|verloren|bundesliga|champions league|"
@@ -103,7 +107,7 @@ def judge(text: str, name: str = "Jarvis") -> Judgement:
         return Judgement("brain", "brain", True, named)
     if _DELEGATE.search(f):
         return Judgement("delegate", "delegieren", True, named)
-    if _BROWSER.search(f):
+    if _MEDIA.search(f) or _BROWSER.search(f):
         return Judgement("browser", "browser", True, named)
     if _WEB.search(f):
         return Judgement("web", "websuche", True, named)

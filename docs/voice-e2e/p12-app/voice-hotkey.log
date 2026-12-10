@@ -1,0 +1,8 @@
+2026-12-10T00:42:35 starting the sidecar: /Users/hxh91txg0q/Library/Application Support/Xool/voice/venv/bin/python -m xool_voice --serve --language de --name Jarvis --pause 0.9 --fake-mic --echo-gain 0.15
+2026-12-10T00:42:35 sidecar bridges ["ev": bridges, "cached": 323, "count": 323]
+2026-12-10T00:42:35 sidecar ready: voice de_DE-thorsten-high, speaker Mac mini-Lautsprecher, microphone Shure MV6 G2
+2026-12-10T00:42:35 event ready("de_DE-thorsten-high")
+2026-12-10T00:42:35 event loading("ears")
+2026-12-10T00:42:35 sidecar: Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]
+2026-12-10T00:42:35 sidecar: Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 1928.64it/s]
+2026-12-10T00:42:36 event warm

@@ -247,10 +247,17 @@ def say_all(sc: Sidecar, sentences: list[str]) -> int:
     return since
 
 
-def p11_session(out: Path, echo: float, wavs: dict, report: dict, checks: dict, only: set | None = None) -> None:
+def p11_session(out: Path, echo: float, wavs: dict, report: dict, checks: dict, only: set | None = None,
+                phase: str = "p11", aec: str | None = None) -> None:
     """Scenarios 1-3 at one echo strength: a long answer stays whole, a real interruption stops it,
-    a "mhm" over it does not."""
-    tag = f"echo{int(echo * 10):02d}"
+    a "mhm" over it does not. Phase 12 adds: nothing of the voice becomes a transcript, the stop is
+    within 1 s at every strength, and (5) an answer that takes up the voice's words is kept."""
+    p12 = phase == "p12"
+    tag = f"echo{int(echo * 10):02d}" + (f"-aec-{aec}" if aec else "")
+    if aec:
+        os.environ["XOOL_AEC"] = aec
+    else:
+        os.environ.pop("XOOL_AEC", None)
     sc = Sidecar(["--echo-gain", str(echo), "--pause", "0.9"])
     r: dict = {"echo_gain": echo}
     report[tag] = r
@@ -267,9 +274,9 @@ def p11_session(out: Path, echo: float, wavs: dict, report: dict, checks: dict, 
         return since
 
     def save_and_read(since: int, name: str) -> str:
-        sc.send(cmd="save_out", path=str(out / f"p11-{tag}-{name}-out.wav"))
+        sc.send(cmd="save_out", path=str(out / f"{phase}-{tag}-{name}-out.wav"))
         sc.wait("saved", since, timeout=10)
-        return transcribe_wav(out / f"p11-{tag}-{name}-out.wav")
+        return transcribe_wav(out / f"{phase}-{tag}-{name}-out.wav")
 
     try:
         assert sc.wait("warm", timeout=180)[0], "the sidecar didn't get warm"
@@ -285,6 +292,13 @@ def p11_session(out: Path, echo: float, wavs: dict, report: dict, checks: dict, 
             r["1_output_heard_by_whisper"] = heard = save_and_read(since, "1-long")
             checks[f"{tag} 1 no barge-in while it talks alone"] = r["1_barge_in_events"] == 0
             checks[f"{tag} 1 the answer is complete (last sentence in the output WAV)"] = complete(heard)
+            if p12:
+                time.sleep(2.5)  # the echo's tail and anything it would have made of it
+                r["1_transcripts_of_its_own_voice"] = [e.get("text") for _, e in sc.find("transcript", since) if e.get("text")]
+                r["1_echo_events"] = [{k: e.get(k) for k in ("text", "verdict")} for _, e in sc.find("echo", since)]
+                aecs = sc.find("aec", since)
+                r["1_erle_db"] = aecs[-1][1].get("erle_db") if aecs else None
+                checks[f"{tag} 1 nothing of its own voice becomes your sentence"] = not r["1_transcripts_of_its_own_voice"]
             time.sleep(1.5)
 
         if want(3):  # "mhm" and "ja, genau" over it: it carries on
@@ -318,7 +332,7 @@ def p11_session(out: Path, echo: float, wavs: dict, report: dict, checks: dict, 
                 r["2_barge_in"] = {k: b.get(k) for k in ("ms_stop", "ms_total", "text")}
                 # With 0.6 the room gives back the voice almost as loud as yours: volume cannot tell them apart,
                 # only AEC could (docs/PLAN.md 8). So the 1 s promise is made for a normal echo (0.3 and below).
-                if echo <= 0.31:
+                if echo <= 0.31 or (p12 and aec != "off"):
                     checks[f"{tag} 2 stop within 1 s of the first word"] = r["2_ms_from_voice_to_silence"] < 1000
                 else:
                     r["2_note"] = "echo this loud: stops, but not within 1 s (no echo cancellation); see docs/PLAN.md"
@@ -328,6 +342,16 @@ def p11_session(out: Path, echo: float, wavs: dict, report: dict, checks: dict, 
             checks[f"{tag} 2 what was said over it is the next question"] = bool(tr and "frage" in tr["text"].lower())
             checks[f"{tag} 2 ... from its first word on"] = bool(tr and tr["text"].lower().startswith(("stopp", "stop")))
             r["2_output_heard_by_whisper"] = save_and_read(since, "2-interrupt")
+            time.sleep(1.5)
+
+        if p12 and want(5):  # right after it speaks, an answer that takes up its words: yours, not echo
+            since = speak_long()
+            sc.wait("idle", since, timeout=90)
+            sc.send(cmd="feed", path=str(wavs["takeup"]), delay=0.3)
+            t_tr, tr = sc.wait("transcript", since, timeout=30, where=lambda e: e.get("text"))
+            r["5_heard"] = tr.get("text") if tr else None
+            r["5_echo_events"] = [{k: e.get(k) for k in ("text", "verdict")} for _, e in sc.find("echo", since)]
+            checks[f"{tag} 5 an answer taking up its words is kept"] = bool(tr and "eiffelturm" in tr["text"].lower().replace(" ", ""))
         t0 = sc.events[0][0] if sc.events else 0
         r["events"] = [{"t": round(t - t0, 2), **e} for t, e in sc.events if e.get("ev") in ("duck", "barge_in", "transcript")]
     finally:
@@ -381,18 +405,46 @@ def run_p11(out: Path, echoes: list[float], only: set | None = None) -> int:
     return 0 if ok else 1
 
 
+def run_p12(out: Path, echoes: list[float], only: set | None = None) -> int:
+    """Phase 12: echo cancellation and the text-level echo filter, with a room echo (delay and reverb)."""
+    out.mkdir(parents=True, exist_ok=True)
+    report: dict = {"p12": True, "checks": {}}
+    checks = report["checks"]
+    wavs = {
+        "interrupt": say_wav("Stopp, warte mal kurz, ich habe eine andere Frage.", out / "p12-in-interrupt.wav", "Anna"),
+        "mhm": say_wav("Mhm.", out / "p12-in-mhm.wav", "Anna"),
+        "jagenau": say_wav("Ja, genau.", out / "p12-in-jagenau.wav", "Anna"),
+        "takeup": say_wav("Ja, erzähl mir mehr über den Eiffelturm.", out / "p12-in-takeup.wav", "Anna"),
+    }
+    for g in echoes:
+        p11_session(out, g, wavs, report, checks, only, phase="p12")
+    # For contrast: the loud echo without echo cancellation (text filter only). Reported, not a check.
+    contrast: dict = {}
+    p11_session(out, 0.6, wavs, report, contrast, {1}, phase="p12", aec="off")
+    report["contrast_without_aec"] = contrast
+    os.environ.pop("XOOL_AEC", None)
+    ok = all(checks.values())
+    (out / "p12-report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    print("\n".join(f"{'OK  ' if v else 'FAIL'} {k}" for k, v in checks.items()))
+    return 0 if ok else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "docs" / "voice-e2e"))
     ap.add_argument("--model", default="gemma4:12b")
     ap.add_argument("--p11", action="store_true", help="Phase 11: no barge-in on echo, real interruption, 'mhm', thinking pause")
     ap.add_argument("--echo-gain", type=float, nargs="*", default=[0.3, 0.6], help="with --p11: echo strengths to try")
-    ap.add_argument("--only", type=int, nargs="*", help="with --p11: just these scenarios (1 long answer, 2 interruption, 3 mhm, 4 thinking pause)")
+    ap.add_argument("--only", type=int, nargs="*", help="with --p11/--p12: just these scenarios (1 long answer, 2 interruption, 3 mhm, 4 thinking pause, 5 taking up its words)")
+    ap.add_argument("--p12", action="store_true", help="Phase 12: echo cancellation, nothing of the voice heard as yours (room echo 0.3/0.6/0.9)")
     a = ap.parse_args()
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if a.p11:
         return run_p11(out, a.echo_gain, set(a.only) if a.only else None)
+    if a.p12:
+        return run_p12(out, a.echo_gain if a.echo_gain != [0.3, 0.6] else [0.3, 0.6, 0.9], set(a.only) if a.only else None)
     report: dict = {"model": a.model, "turns": [], "checks": {}}
     checks = report["checks"]
 

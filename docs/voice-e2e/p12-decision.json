@@ -1,0 +1,382 @@
+[
+  {
+    "model": "qwen3.5:2b",
+    "hits": 29,
+    "tool_hits": 30,
+    "n": 30,
+    "median_ms": 176,
+    "p90_ms": 266,
+    "rows": [
+      {
+        "text": "Spiel bitte das erste Video ab.",
+        "want": "media",
+        "got": "media",
+        "ms": 236
+      },
+      {
+        "text": "Nein, spiel das ab, das erste Video.",
+        "want": "media",
+        "got": "media",
+        "ms": 176
+      },
+      {
+        "text": "Kannst du das Video kurz anhalten?",
+        "want": "media",
+        "got": "media",
+        "ms": 171
+      },
+      {
+        "text": "Mach das mal im Vollbild.",
+        "want": "media",
+        "got": "media",
+        "ms": 169
+      },
+      {
+        "text": "Spiel das zweite Ergebnis.",
+        "want": "media",
+        "got": "media",
+        "ms": 168
+      },
+      {
+        "text": "Mach die Musik aus.",
+        "want": "media",
+        "got": "media",
+        "ms": 168
+      },
+      {
+        "text": "Starte das Video von Fabian.",
+        "want": "media",
+        "got": "media",
+        "ms": 168
+      },
+      {
+        "text": "Öffne bitte YouTube.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 168
+      },
+      {
+        "text": "Geh auf spiegel.de.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 185
+      },
+      {
+        "text": "Klick auf den zweiten Link.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 281
+      },
+      {
+        "text": "Öffne meinen Posteingang.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 200
+      },
+      {
+        "text": "Such auf YouTube nach Ich bin Fabian.",
+        "want": "browser",
+        "got": "web",
+        "ms": 214
+      },
+      {
+        "text": "Mach einen neuen Tab auf.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 276
+      },
+      {
+        "text": "Wie wird das Wetter morgen in Hamburg?",
+        "want": "web",
+        "got": "web",
+        "ms": 168
+      },
+      {
+        "text": "Was gibt es Neues bei Apple?",
+        "want": "web",
+        "got": "web",
+        "ms": 312
+      },
+      {
+        "text": "Wie steht es gerade beim Spiel Bayern gegen Dortmund?",
+        "want": "web",
+        "got": "web",
+        "ms": 174
+      },
+      {
+        "text": "Was kostet ein Bitcoin gerade?",
+        "want": "web",
+        "got": "web",
+        "ms": 266
+      },
+      {
+        "text": "Wann hat der Baumarkt heute offen?",
+        "want": "web",
+        "got": "web",
+        "ms": 224
+      },
+      {
+        "text": "Was habe ich mir zu Qwen notiert?",
+        "want": "brain",
+        "got": "brain",
+        "ms": 171
+      },
+      {
+        "text": "Such in meinen Notizen nach dem Vertrag.",
+        "want": "brain",
+        "got": "brain",
+        "ms": 176
+      },
+      {
+        "text": "Welche Lesezeichen habe ich zu Swift?",
+        "want": "brain",
+        "got": "brain",
+        "ms": 178
+      },
+      {
+        "text": "Was ist die Hauptstadt von Frankreich?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 170
+      },
+      {
+        "text": "Erklär mir, wie ein Transformer funktioniert.",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 170
+      },
+      {
+        "text": "Danke dir.",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 168
+      },
+      {
+        "text": "Wie geht es dir?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 171
+      },
+      {
+        "text": "Erzähl mir einen Witz.",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 171
+      },
+      {
+        "text": "Was ist der Unterschied zwischen RAM und VRAM?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 177
+      },
+      {
+        "text": "Wie spielt man Schach?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 179
+      },
+      {
+        "text": "Was bedeutet Latenz?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 176
+      },
+      {
+        "text": "Spielst du gerne Fußball?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 177
+      }
+    ]
+  },
+  {
+    "model": "gemma4:12b",
+    "hits": 30,
+    "tool_hits": 30,
+    "n": 30,
+    "median_ms": 536,
+    "p90_ms": 856,
+    "rows": [
+      {
+        "text": "Spiel bitte das erste Video ab.",
+        "want": "media",
+        "got": "media",
+        "ms": 815
+      },
+      {
+        "text": "Nein, spiel das ab, das erste Video.",
+        "want": "media",
+        "got": "media",
+        "ms": 528
+      },
+      {
+        "text": "Kannst du das Video kurz anhalten?",
+        "want": "media",
+        "got": "media",
+        "ms": 532
+      },
+      {
+        "text": "Mach das mal im Vollbild.",
+        "want": "media",
+        "got": "media",
+        "ms": 493
+      },
+      {
+        "text": "Spiel das zweite Ergebnis.",
+        "want": "media",
+        "got": "media",
+        "ms": 510
+      },
+      {
+        "text": "Mach die Musik aus.",
+        "want": "media",
+        "got": "media",
+        "ms": 740
+      },
+      {
+        "text": "Starte das Video von Fabian.",
+        "want": "media",
+        "got": "media",
+        "ms": 975
+      },
+      {
+        "text": "Öffne bitte YouTube.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 907
+      },
+      {
+        "text": "Geh auf spiegel.de.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 571
+      },
+      {
+        "text": "Klick auf den zweiten Link.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 494
+      },
+      {
+        "text": "Öffne meinen Posteingang.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 577
+      },
+      {
+        "text": "Such auf YouTube nach Ich bin Fabian.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 515
+      },
+      {
+        "text": "Mach einen neuen Tab auf.",
+        "want": "browser",
+        "got": "browser",
+        "ms": 584
+      },
+      {
+        "text": "Wie wird das Wetter morgen in Hamburg?",
+        "want": "web",
+        "got": "web",
+        "ms": 489
+      },
+      {
+        "text": "Was gibt es Neues bei Apple?",
+        "want": "web",
+        "got": "web",
+        "ms": 495
+      },
+      {
+        "text": "Wie steht es gerade beim Spiel Bayern gegen Dortmund?",
+        "want": "web",
+        "got": "web",
+        "ms": 508
+      },
+      {
+        "text": "Was kostet ein Bitcoin gerade?",
+        "want": "web",
+        "got": "web",
+        "ms": 672
+      },
+      {
+        "text": "Wann hat der Baumarkt heute offen?",
+        "want": "web",
+        "got": "web",
+        "ms": 572
+      },
+      {
+        "text": "Was habe ich mir zu Qwen notiert?",
+        "want": "brain",
+        "got": "brain",
+        "ms": 505
+      },
+      {
+        "text": "Such in meinen Notizen nach dem Vertrag.",
+        "want": "brain",
+        "got": "brain",
+        "ms": 503
+      },
+      {
+        "text": "Welche Lesezeichen habe ich zu Swift?",
+        "want": "brain",
+        "got": "brain",
+        "ms": 499
+      },
+      {
+        "text": "Was ist die Hauptstadt von Frankreich?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 527
+      },
+      {
+        "text": "Erklär mir, wie ein Transformer funktioniert.",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 597
+      },
+      {
+        "text": "Danke dir.",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 871
+      },
+      {
+        "text": "Wie geht es dir?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 856
+      },
+      {
+        "text": "Erzähl mir einen Witz.",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 628
+      },
+      {
+        "text": "Was ist der Unterschied zwischen RAM und VRAM?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 540
+      },
+      {
+        "text": "Wie spielt man Schach?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 516
+      },
+      {
+        "text": "Was bedeutet Latenz?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 517
+      },
+      {
+        "text": "Spielst du gerne Fußball?",
+        "want": "wissen",
+        "got": "wissen",
+        "ms": 608
+      }
+    ]
+  }
+]

@@ -2,7 +2,7 @@
 
 import unittest
 
-from xool_voice.dialog import classify_overlap, end_wait, is_backchannel, sentence_state
+from xool_voice.dialog import classify_overlap, end_wait, is_backchannel, sentence_state, strip_echo
 
 SPOKEN = [
     "Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über zwei Millionen Einwohnern.",
@@ -70,3 +70,62 @@ class SpeechTextTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EchoTextTests(unittest.TestCase):
+    JARVIS = [
+        "Ich kann das Video leider nicht direkt abspielen.",
+        "Soll ich das erste Video abspielen oder dir den Link geben?",
+        "Gerne, viel Spaß beim Schauen.",
+    ]
+
+    def test_a_piece_of_jarvis_is_dropped(self):
+        for heard in ["das Video leider nicht direkt", "Viel Spaß beim Schauen.", "den Link geben",
+                      "Ich kann das Video leider nicht direkt abspielen."]:
+            self.assertEqual(strip_echo(heard, self.JARVIS), ("", "echo"), heard)
+
+    def test_taking_up_his_words_is_yours(self):
+        for heard in ["Ja, spiel das erste Video ab.", "Nein, gib mir den Link zum Kanal von Fabian.",
+                      "Spiel bitte das erste Video ab", "Vielen Dank."]:
+            self.assertEqual(strip_echo(heard, self.JARVIS)[1], "own", heard)
+
+    def test_echo_then_your_words_keeps_yours(self):
+        text, verdict = strip_echo("viel Spaß beim Schauen wie heißt der zweite Kanal eigentlich", self.JARVIS)
+        self.assertEqual(verdict, "trimmed")
+        self.assertTrue(text.startswith("wie heißt"), text)
+
+    def test_unrelated_is_untouched(self):
+        self.assertEqual(strip_echo("Wie wird das Wetter morgen in Hamburg?", self.JARVIS)[1], "own")
+        self.assertEqual(strip_echo("Hallo", []), ("Hallo", "own"))
+
+
+class MediaRouteTests(unittest.TestCase):
+    def test_playing_always_needs_the_browser(self):
+        from xool_voice.urteil import judge
+        for text in ["Nein, spiel das bitte ab, das erste Video.", "Kannst du das Video pausieren?", "Mach Vollbild",
+                     "Spiel das zweite Video", "Starte das Video", "Spiel den Song ab"]:
+            j = judge(text)
+            self.assertEqual((j.route, j.tools), ("browser", True), text)
+
+    def test_talking_about_games_is_not_media(self):
+        from xool_voice.urteil import judge
+        for text in ["Wie spielt man Schach?", "Spielst du gern Fußball?", "Erzähl mir was über Paris"]:
+            self.assertNotEqual(judge(text).route, "browser", text)
+
+
+class MisheardEchoTests(unittest.TestCase):
+    LONG = ["Hier ist eine längere Antwort, damit man hört, dass ich mich nicht selbst unterbreche.",
+            "Die Hauptstadt von Frankreich ist Paris, eine Stadt mit über zwei Millionen Einwohnern."]
+
+    def test_misheard_echo_is_echo(self):
+        from xool_voice.dialog import classify_overlap
+        for heard in ["Hier ist eine längere Antwort, damit man hört, wie man die Antwort auf den Schrauben kann.",
+                      "Das ist eine gute Antwort, damit man hinfällt.",
+                      "Die Hauptstadt von Frankreich ist Paris, eine Stadt mit drei Millionen."]:
+            self.assertEqual(classify_overlap(heard, self.LONG), "echo", heard)
+
+    def test_real_interruptions_stay_interruptions(self):
+        from xool_voice.dialog import classify_overlap
+        for heard in ["Stopp, warte mal kurz, ich habe eine andere Frage.", "Warte, wie viele Einwohner hat Berlin?",
+                      "Kannst du mir lieber das Wetter sagen?"]:
+            self.assertEqual(classify_overlap(heard, self.LONG), "interrupt", heard)

@@ -105,7 +105,7 @@ enum HotKey {
 /// again when it is let go (push to talk), from whichever app is in front.
 private let jarvisSignature: OSType = 0x4A52_5653
 
-/// ⌥⌘J by default (see JarvisEntry.swift). The same Carbon call as the
+/// ⌥J by default (see JarvisEntry.swift). The same Carbon call as the
 /// launcher's: nothing to ask permission for, and no key but this one is
 /// seen. It stays registered for as long as the app runs, background included.
 @MainActor

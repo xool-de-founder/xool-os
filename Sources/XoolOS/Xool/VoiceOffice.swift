@@ -66,7 +66,7 @@ struct ConversationButton: View {
         .xoolFocus(radius: Theme.Radius.row) { VoiceBridge.shared.toggleConversation() }
         .accessibilityLabel(on ? "Turn Live off" : "Turn Live on")
         .accessibilityHint("Live keeps the microphone open: you talk, he answers aloud")
-        .help(on ? "Live is on. Click to turn it off" : "Live: talk to Jarvis. ⌥⌘J")
+        .help(on ? "Live is on. Click to turn it off" : "Live: talk to Jarvis. \(JarvisEntry.shared.shortcutText)")
     }
 }
 

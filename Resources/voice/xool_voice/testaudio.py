@@ -16,7 +16,7 @@ import wave
 
 import numpy as np
 
-from .audio import resample
+from .audio import resample, stamp
 from .vad import CHUNK, CHUNK_SEC, SAMPLE_RATE
 
 
@@ -91,6 +91,34 @@ class NullPlayer:
                     out[lo:hi] += audio[lo - off:hi - off]
         return out * self._gain_at(t_start + seconds / 2)
 
+    # The echo canceller's reference, on one fixed 16 kHz grid (anchored at t0): consecutive reads line up
+    # sample for sample, as a real stream of samples does.
+    def ref_index(self, t: float) -> int:
+        return int(round((t - self.t0) * SAMPLE_RATE))
+
+    def _seg16(self, audio: np.ndarray) -> np.ndarray:
+        key = (id(audio), len(audio))
+        cache = self.__dict__.setdefault("_cache16", {})
+        if key not in cache:
+            cache[key] = resample(audio, self.sample_rate, SAMPLE_RATE).astype(np.float32)
+        return cache[key]
+
+    def reference_at(self, index: int, n: int) -> np.ndarray:
+        out = np.zeros(n, np.float32)
+        with self._lock:
+            segs = [(s, a) for s, a in self._segs if len(a)]
+        for start, audio in segs:
+            a16 = self._seg16(audio)
+            off = int(round((start - self.t0) * SAMPLE_RATE)) - index
+            lo, hi = max(0, off), min(n, off + len(a16))
+            if hi > lo:
+                out[lo:hi] += a16[lo - off:hi - off]
+        return out * self._gain_at(self.t0 + (index + n / 2) / SAMPLE_RATE)
+
+    def reference(self, t: float, n: int) -> np.ndarray:
+        """What would have left the speakers from monotonic time t on, n samples at 16 kHz."""
+        return self.reference_at(self.ref_index(t), n)
+
     def first_sound_at(self) -> float | None:
         with self._lock:
             return min((s[0] for s in self._segs if len(s[1])), default=None)
@@ -122,10 +150,24 @@ class NullPlayer:
         return len(audio) / self.sample_rate
 
 
+def room_impulse(delay: float = 0.09, reverb: float = 0.12, seed: int = 7) -> np.ndarray:
+    """A small room as the microphone hears the speakers: a delay, then a decaying tail of reflections."""
+    rng = np.random.default_rng(seed)
+    d, r = int(delay * SAMPLE_RATE), int(reverb * SAMPLE_RATE)
+    h = np.zeros(d + r, np.float32)
+    h[d] = 1.0
+    h[d:] += (rng.standard_normal(r) * np.exp(-np.arange(r) / (0.03 * SAMPLE_RATE)) * 0.16).astype(np.float32)
+    return h
+
+
 class FakeMic:
-    """A microphone with no hardware: silence, injected WAVs, and the room's echo."""
+    """A microphone with no hardware: silence, injected WAVs, and the room's echo (delayed, with reverb)."""
 
     def __init__(self, player=None, echo_gain: float = 0.0, noise: float = 4.0):
+        self.room = room_impulse()
+        self._ref_idx: int | None = None
+        self._t0: float | None = None
+        self._k = 0
         self.chunks: queue.Queue[np.ndarray] = queue.Queue()
         self.player = player
         self.echo_gain = echo_gain
@@ -168,12 +210,22 @@ class FakeMic:
                     self._pos += CHUNK
                     if self._pos >= len(self._active):
                         self._active = None
+            # Stamped like a sound card does: by the sample clock, not by when this thread got to run.
+            if self._t0 is None:
+                self._t0 = time.monotonic() - CHUNK_SEC
+            t_chunk = self._t0 + self._k * CHUNK_SEC
+            self._k += 1
             if self.echo_gain > 0 and self.player is not None:
-                echo = self.player.block(time.monotonic() - CHUNK_SEC, CHUNK_SEC)
-                if len(echo) and float(np.abs(echo).max()) > 0:
-                    echo16 = resample(echo, self.player.sample_rate, SAMPLE_RATE)[:CHUNK]
+                # The room hears the speakers as one continuous stream of samples.
+                if self._ref_idx is None:
+                    self._ref_idx = self.player.ref_index(t_chunk)
+                idx, self._ref_idx = self._ref_idx, self._ref_idx + CHUNK
+                L = len(self.room)
+                far = self.player.reference_at(idx - (L - 1), CHUNK + L - 1)
+                if float(np.abs(far).max()) > 0:
+                    echo16 = np.convolve(far, self.room, mode="valid")[:CHUNK]
                     chunk[: len(echo16)] += echo16 * 32768.0 * self.echo_gain
-            self.chunks.put(np.clip(chunk, -32768, 32767).astype(np.int16))
+            self.chunks.put(stamp(np.clip(chunk, -32768, 32767).astype(np.int16), t_chunk))
 
     def close(self) -> None:
         self._run.clear()

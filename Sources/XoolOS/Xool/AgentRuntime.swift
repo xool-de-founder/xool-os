@@ -33,6 +33,8 @@ final class AgentRuntime {
     /// Test runs only (XOOL_UI=site:always): answers a question about a site.
     var autoAnswer: SiteAnswer?
     private var runs: [UUID: AgentRun] = [:]
+    /// Per thread: the tabs its last run left open, and the one it used last.
+    private var keptTabs: [UUID: (ids: [Tab.ID], last: Tab.ID?)] = [:]
     private var pending: [UUID: CheckedContinuation<SiteAnswer, Never>] = [:]
 
     static func systemPrompt(for agent: Agent, skills: [Skill], invoked: Skill?) -> String {
@@ -49,7 +51,8 @@ final class AgentRuntime {
 
         You really operate the browser; you are not limited to opening pages. To play a video or audio call media_play, to pause it media_pause, \
         for full screen media_fullscreen (they work on the first video of a page of yours, such as a YouTube video, with nothing for the user to \
-        click). To press a button or follow a link call browser_click with its words (text) or an element id. A tab of yours that already shows a \
+        click). On a page of results (a YouTube search, a channel) "play the first video" is media_play_result with index 1 (the second: 2): \
+        it opens that video and starts it. browser_key presses keys (Tab, Enter, k, f) when nothing else works. To press a button or follow a link call browser_click with its words (text) or an element id. A tab of yours that already shows a \
         site is reused: don't open the same site again, use the tab you have. Never say you can't play something, click something or go full \
         screen when a tool can: do it, then say in one short sentence what you did. Don't announce an action and stop; the action itself is the answer. \
         If a tool fails, try the next way (another element, browser_click on the player) before giving up.
@@ -85,6 +88,8 @@ final class AgentRuntime {
         }
         VoiceBridge.log("agent run starts (\(choice.model))")
         let run = AgentRun(threadID: threadID, agent: agent, session: session, skills: skills)
+        // The tabs the thread's last run left open are this run's too ("play the first video" after "search YouTube").
+        if let kept = keptTabs[threadID] { run.lastPage = AgentControl.shared.carry(kept.ids, last: kept.last, into: session) }
         runs[threadID] = run
         // A run goes on while you work in another app: no App Nap, which
         // would stretch every page load and timer.
@@ -92,6 +97,9 @@ final class AgentRuntime {
         chat.setActivity(threadID, .thinking)
         defer {
             ProcessInfo.processInfo.endActivity(awake)
+            let open = AgentControl.shared.tabs(of: session).map(\.id)
+            let last = run.lastPage.flatMap { AgentControl.shared.tab(for: ["page": $0], in: session)?.id }
+            keptTabs[threadID] = open.isEmpty ? nil : (open, last.flatMap { open.contains($0) ? $0 : nil } ?? open.last)
             AgentControl.shared.finish(session)
             runs[threadID] = nil
             resolve(threadID, .deny)
@@ -190,9 +198,9 @@ final class AgentRuntime {
     static func nudge(_ said: String, didNothing: Bool, expectTools: Bool) -> String? {
         let text = said.lowercased()
         let cant = ["kann ich nicht", "kann ich leider nicht", "nicht automatisch", "nicht möglich", "keine möglichkeit", "dazu bin ich nicht in der lage",
-                    "i can't", "i cannot", "i'm not able", "i am not able", "isn't possible", "not possible for me", "you'll need to click", "musst du nur noch", "musst du selbst", "manuell"]
+                    "leider nicht direkt", "nicht direkt abspielen", "nicht abspielen", "selbst anklick", "selbst starten", "i can't", "i cannot", "can't play", "i'm not able", "i am not able", "isn't possible", "not possible for me", "you'll need to click", "musst du nur noch", "musst du selbst", "manuell"]
         if cant.contains(where: text.contains) {
-            return "You do have tools for this: media_play, media_pause, media_fullscreen and browser_click really operate the page. Don't tell the user to do it: do it now, then say in one short sentence what you did."
+            return "You do have tools for this: media_play, media_play_result (the n-th video of a results page), media_pause, media_fullscreen, browser_key and browser_click really operate the page. Don't tell the user to do it: do it now, then say in one short sentence what you did."
         }
         let announces = ["ich öffne", "ich suche", "ich spiele", "ich starte", "ich schaue", "ich schau", "ich rufe", "ich klicke", "gleich", "einen moment", "moment,",
                          "i'll ", "i will ", "let me ", "i'm opening", "i am opening", "opening ", "searching "]

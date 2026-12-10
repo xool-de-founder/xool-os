@@ -4,15 +4,22 @@ import Combine
 import Carbon.HIToolbox
 
 // Talking to Jarvis from outside the app (docs/PLAN.md 8, G): a global key
-// (⌥⌘J, held = push to talk, pressed briefly = listen until you press it
-// again), a menu-bar icon (click = listen, the icon pulses; right-click = the
+// (⌥J, two keys: pressed briefly = Live on or off, held = push to talk), a menu-bar icon (click = listen, the icon pulses; right-click = the
 // menu), and the App Intent "Talk to Jarvis" (JarvisIntent.swift).
 
-/// The global key as chosen: ⌥⌘J until you say otherwise.
+/// The global key as chosen: ⌥J (two keys, Phase 12) until you say otherwise.
 struct JarvisKeyChoice: Codable, Equatable {
     var combo: KeyCombo
     var code: UInt16
-    static let standard = JarvisKeyChoice(combo: KeyCombo("j", option: true), code: UInt16(kVK_ANSI_J))
+    static let standard = JarvisKeyChoice(combo: KeyCombo("j", command: false, option: true), code: UInt16(kVK_ANSI_J))
+    /// The default before Phase 12 (⌥⌘J, three keys, and the inspector's console key in a page).
+    static let previous = JarvisKeyChoice(combo: KeyCombo("j", option: true), code: UInt16(kVK_ANSI_J))
+
+    /// A saved key: the old default becomes the new one; a key you chose yourself stays.
+    static func migrated(_ saved: JarvisKeyChoice?) -> JarvisKeyChoice {
+        guard let saved, saved != previous else { return standard }
+        return saved
+    }
 }
 
 @MainActor
@@ -34,8 +41,11 @@ final class JarvisEntry: ObservableObject {
     init() {
         keyOn = Store.settings.object(forKey: Self.keyOnKey) as? Bool ?? true
         menuBar = Store.settings.object(forKey: Self.menuBarKey) as? Bool ?? true
-        choice = Store.settings.data(forKey: Self.keyKey).flatMap { try? JSONDecoder().decode(JarvisKeyChoice.self, from: $0) } ?? .standard
+        choice = JarvisKeyChoice.migrated(Store.settings.data(forKey: Self.keyKey).flatMap { try? JSONDecoder().decode(JarvisKeyChoice.self, from: $0) })
     }
+
+    /// The key as the tooltips name it ("⌥J"), or a hint when it is off.
+    var shortcutText: String { keyOn && refusal == nil ? choice.combo.display : "no shortcut" }
 
     private func save() {
         if let data = try? JSONEncoder().encode(choice) { Store.settings.set(data, forKey: Self.keyKey) }
@@ -202,7 +212,7 @@ struct JarvisKeyBox: View {
             .help("Click, then press the key. ⌫ turns it off")
             .onHover { hovering = $0 }
             .onDisappear(perform: stop)
-            .accessibilityLabel("Shortcut to talk to Jarvis from any app")
+            .accessibilityLabel("Live shortcut, works from any app")
         }
     }
 

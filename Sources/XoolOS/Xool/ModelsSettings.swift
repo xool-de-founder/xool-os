@@ -205,7 +205,20 @@ struct ModelsSettings: View {
             get: { router.configured(role) },
             set: { router.set($0, for: role) })
         let list = entries(for: role)
-        return Line(role.title, role.detail) {
+        let offer = role == .decision && catalog.reachable && !DecisionModel.hasRecommended
+        let detail = role == .decision
+            ? role.detail + (offer ? ". Recommended: \(DecisionModel.recommended) (\(DecisionModel.recommendedSize)), about 0.2 s per decision"
+                                   : ". Without a choice: \(DecisionModel.model()?.model ?? "the smallest installed model")")
+            : role.detail
+        return Line(role.title, detail) {
+          HStack(spacing: Theme.Space.xs) {
+            if offer {
+                Pill(catalog.pull?.name == DecisionModel.recommended ? "Downloading…" : "Download", filled: true) {
+                    catalog.startPull(DecisionModel.recommended)
+                }
+                .disabled(catalog.pull != nil)
+                .accessibilityLabel("Download \(DecisionModel.recommended) for decisions")
+            }
             Picker("", selection: binding) {
                 if role != .chat { Text("Same as Chat").tag(ModelChoice?.none) }
                 else if binding.wrappedValue == nil { Text("Choose…").tag(ModelChoice?.none) }
@@ -220,6 +233,7 @@ struct ModelsSettings: View {
             .pickerStyle(.menu)
             .fixedSize()
             .accessibilityLabel("\(role.title) model")
+          }
         }
     }
 

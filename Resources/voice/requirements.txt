@@ -7,3 +7,5 @@ openwakeword>=0.6.0
 piper-tts>=1.3
 mlx-whisper>=0.4.2; sys_platform == "darwin" and platform_machine == "arm64"
 faster-whisper>=1.1; sys_platform != "darwin" or platform_machine != "arm64"
+# Echo cancellation (aec.py) needs nothing more: numpy. Optional, untested here: WebRTC AEC3 through
+#   livekit>=1.3   and XOOL_AEC=webrtc   (falls back to the numpy canceller when it is missing).

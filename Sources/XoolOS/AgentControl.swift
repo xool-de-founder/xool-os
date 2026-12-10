@@ -1160,6 +1160,17 @@ final class AgentControl: ObservableObject {
                 try media(request, session, browser, answer)
             case "click_css":
                 try clickCSS(request, session, browser, answer)
+            case "video_result":
+                // The n-th video of a results page, found and focused (not opened): see PageScripts.videoResult.
+                let tab = try self.tab(request, session, browser, .drive)
+                let page = request["page"] as? String ?? ""
+                let index = max(1, min(request["index"] as? Int ?? 1, 50))
+                self.page(tab, session, PageScripts.videoResult(index: index)) { result in
+                    switch result {
+                    case .failure(let refusal): answer(refusal.said)
+                    case .success(var seen): seen["page"] = page; answer(seen)
+                    }
+                }
             case "type":
                 try type(request, session, browser, answer)
             case "press":
@@ -1719,6 +1730,14 @@ extension AgentControl {
     /// The tabs this run opened that are still open.
     func tabs(of session: AgentSession) -> [Tab] {
         session.browser?.tabs.filter { session.own.contains($0.id) } ?? []
+    }
+
+    /// A new run of the same thread takes over the tabs the last one left open (those still there); the handle of `last`.
+    @discardableResult
+    func carry(_ ids: [Tab.ID], last: Tab.ID?, into session: AgentSession) -> String? {
+        let open = (session.browser?.tabs ?? []).filter { ids.contains($0.id) }
+        for tab in open { session.own.insert(tab.id); _ = session.handle(for: tab) }
+        return (open.first { $0.id == last } ?? open.last).map { session.handle(for: $0) }
     }
 
     /// The handle a run gave a tab, if it has one.

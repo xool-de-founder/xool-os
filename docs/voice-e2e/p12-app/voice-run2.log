@@ -1,0 +1,56 @@
+2026-12-10T00:17:41 starting the sidecar: /Users/hxh91txg0q/Library/Application Support/Xool/voice/venv/bin/python -m xool_voice --serve --language de --name Jarvis --pause 0.9 --record --fake-mic --echo-gain 0.15
+2026-12-10T00:17:41 live on (Jarvis)
+2026-12-10T00:17:41 sidecar ready: voice de_DE-thorsten-high, speaker Mac mini-Lautsprecher, microphone Shure MV6 G2
+2026-12-10T00:17:41 event ready("de_DE-thorsten-high")
+2026-12-10T00:17:41 event loading("ears")
+2026-12-10T00:17:41 decision: wissen in 246 ms via qwen3.5:2b
+2026-12-10T00:17:41 sidecar bridges ["count": 323, "ev": bridges, "cached": 323]
+2026-12-10T00:17:42 sidecar: Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]
+2026-12-10T00:17:42 sidecar: Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 2095.06it/s]
+2026-12-10T00:17:42 event warm
+2026-12-10T00:18:07 event speechStart
+2026-12-10T00:18:08 event partial("Öffne bitte.")
+2026-12-10T00:18:08 event partial("Öffne bitte YouTube und...")
+2026-12-10T00:18:09 event partial("Öffne bitte YouTube und such nach Instagram.")
+2026-12-10T00:18:10 event partial("Öffne bitte YouTube und such nach Ich bin Fabian.")
+2026-12-10T00:18:11 event transcript("Öffne bitte YouTube und such nach Ich bin Fabian.", XoolOS.Heard(kind: "browser", route: "browser", tools: true, named: false, ms: 207, afterEnd: 1, wait: 0.9))
+2026-12-10T00:18:11 addressee check skipped (Live in his own thread)
+2026-12-10T00:18:11 heard (stt 207 ms, 1 ms after the end, waited 0.9 s): Öffne bitte YouTube und such nach Ich bin Fabian.
+2026-12-10T00:18:11 agent run starts (qwen4:35b-a3b-nvfp4)
+2026-12-10T00:18:11 bridge browser after 37 ms
+2026-12-10T00:18:11 sidecar sound ["kind": bridge, "ms": 88, "ev": sound]
+2026-12-10T00:18:11 event bridge("Moment, ich blättere kurz auf der Seite.")
+2026-12-10T00:18:11 event speaking(true)
+2026-12-10T00:18:13 agent first token
+2026-12-10T00:18:13 event speaking(false)
+2026-12-10T00:18:13 event idle
+2026-12-10T00:18:13 say: YouTube ist noch im Tab offen,
+2026-12-10T00:18:13 first sentence after 2332 ms (browser, qwen4:35b-a3b-nvfp4)
+2026-12-10T00:18:13 event speaking(true)
+2026-12-10T00:18:13 sidecar sound ["ev": sound, "ms": 2597, "kind": say]
+2026-12-10T00:18:13 say: aber die Suche nach „Ich bin Fabian" ist noch nicht da.
+2026-12-10T00:18:14 agent round done: 1 call(s)
+2026-12-10T00:18:14 say: Ich führe sie gleich aus.
+2026-12-10T00:18:17 agent round done: 1 call(s)
+2026-12-10T00:18:19 event speaking(false)
+2026-12-10T00:18:19 event idle
+2026-12-10T00:18:21 agent round done: 1 call(s)
+2026-12-10T00:18:23 agent round done: 1 call(s)
+2026-12-10T00:18:23 agent first token
+2026-12-10T00:18:23 say: YouTube ist offen und die Suche nach "Ich bin Fabian" ist abgeschlossen.
+2026-12-10T00:18:23 event speaking(true)
+2026-12-10T00:18:24 say: Ich sehe den Kanal "IchBinFabian | Fabian Bitzer" mit 17.500 Abonnenten.
+2026-12-10T00:18:24 agent round done: 0 call(s)
+2026-12-10T00:18:35 event speaking(false)
+2026-12-10T00:18:35 event idle
+2026-12-10T00:18:35 answer finished 24002 ms after the question was heard
+2026-12-10T00:19:21 offering (after a quiet): Ich bin Fabian" – ein KI-Kanal mit vielen Videos über AI!
+2026-12-10T00:19:21 event speaking(true)
+2026-12-10T00:19:21 sidecar sound ["ms": 70312, "ev": sound, "kind": say]
+2026-12-10T00:19:22 sidecar duck ["on": 1, "ev": duck]
+2026-12-10T00:19:23 sidecar: over us: echo: 'Video ab.'
+2026-12-10T00:19:23 sidecar: over us: echo: 'Video ab.'
+2026-12-10T00:19:23 sidecar duck ["on": 0, "ev": duck, "reason": no words of its own]
+2026-12-10T00:19:24 event speaking(false)
+2026-12-10T00:19:24 event idle
+2026-12-10T00:20:33 sidecar saved ["seconds": 73.51000000000001, "ev": saved, "path": /Users/hxh91txg0q/Projekte/Desktop-Apps/macOS/xool-os/docs/voice-e2e/p12-app/out.wav]

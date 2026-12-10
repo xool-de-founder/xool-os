@@ -62,6 +62,13 @@ enum AgentTools {
                      parameters: schema(["page": string("Page handle (default: the page you used last)")], required: [])),
             ToolSpec(name: "media_pause", detail: "Pause the video or audio on a page of yours.",
                      parameters: schema(["page": string("Page handle (default: the page you used last)")], required: [])),
+            ToolSpec(name: "media_play_result", detail: "Play the n-th video of a page of results (a YouTube search, a channel, the start page; other sites with video tiles too): opens it in the same tab and makes it really play. Use it for \"play the first video\" on a list. Ads and Shorts are skipped. Returns the title and whether it plays.",
+                     parameters: schema(["page": string("Page handle of the results (default: the page you used last)"),
+                                         "index": ["type": "integer", "description": "Which video, 1 = the first (default 1)"]], required: [])),
+            ToolSpec(name: "browser_key", detail: "Press keys on a page of yours, as the keyboard would: Tab, shift+Tab, Enter, Space, Escape, arrows, or one character (YouTube: k play/pause, f full screen, m mute). With `focus_video` the n-th video of a results page gets the focus first, so Tab goes on from the videos and Enter opens it.",
+                     parameters: schema(["page": string("Page handle (default: the page you used last)"),
+                                         "keys": ["type": "array", "items": ["type": "string"], "description": "Keys in order, such as [\"Tab\", \"Enter\"]"],
+                                         "focus_video": ["type": "integer", "description": "Focus this video of a results page first (1 = the first)"]], required: [])),
             ToolSpec(name: "media_fullscreen", detail: "Show the video on a page of yours full screen. It really does it, nothing for the user to click.",
                      parameters: schema(["page": string("Page handle (default: the page you used last)")], required: [])),
             ToolSpec(name: "browser_type", detail: "Type into a text field from the last browser_read_page. Never for passwords, card numbers or one-time codes.",
@@ -122,6 +129,12 @@ enum AgentTools {
         case "media_play": return (.click, "Plays the video")
         case "media_pause": return (.click, "Pauses the video")
         case "media_fullscreen": return (.click, "Shows the video full screen")
+        case "media_play_result":
+            let n = args["index"] as? Int ?? 1
+            return (.click, n <= 1 ? "Plays the first video" : "Plays video \(n)")
+        case "browser_key":
+            let keys = (args["keys"] as? [String] ?? []).joined(separator: ", ")
+            return (.type, keys.isEmpty ? "Focuses a video" : "Presses \(short(keys, 40))")
         case "browser_click" where (args["element"] as? String ?? "").isEmpty:
             let what = (args["text"] as? String) ?? (args["selector"] as? String) ?? "an element"
             return (.click, "Clicks “\(short(what, 40))”")
@@ -274,6 +287,58 @@ enum AgentTools {
             default: break
             }
             return ToolOutcome(text: text, tab: tab?.id, url: tab?.address?.absoluteString)
+
+        case "media_play_result":
+            let page = (args["page"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? run.lastPage ?? ""
+            guard !page.isEmpty else { return fail("Open a page first with browser_open (a search or a channel)") }
+            if let denied = await allowed(["page": page]) { return denied }
+            run.lastPage = page
+            let index = max(1, args["index"] as? Int ?? 1)
+            let found = await control.call("video_result", ["page": page, "index": index], in: run.session)
+            if let failed = refusal(found) { return failed }
+            guard let href = found["href"] as? String, !href.isEmpty else { return fail("No video found on \(page)") }
+            let title = found["title"] as? String ?? ""
+            let gone = await control.call("go", ["page": page, "url": href], in: run.session)
+            if let failed = refusal(gone) { return failed }
+            let tab = control.tab(for: ["page": page], in: run.session)
+            if let tab, let denied = await landing(tab, run: run) { return denied }
+            // The watch page starts on its own most of the time; if not, it is started (twice at most: an ad, a slow player).
+            var out = await control.call("media", ["page": page, "action": "play"], in: run.session)
+            if out["paused"] as? Bool != false {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                out = await control.call("media", ["page": page, "action": "play"], in: run.session)
+            }
+            let playing = out["paused"] as? Bool == false
+            var text = "Opened video \(found["index"] as? Int ?? index) of \(found["count"] as? Int ?? 0): “\(title)”. \(playing ? "It plays" : "It did not start")"
+            if let time = out["time"] as? Int { text += " (at \(time) s\((out["duration"] as? Int).map { " of \($0) s" } ?? ""))" }
+            text += "."
+            if out["ad"] as? Bool == true { text += " An ad is showing first: click “Skip” with browser_click when the button appears." }
+            VoiceBridge.log("media_play_result \(index): \(text)")
+            if !playing {
+                return ToolOutcome(text: text + " Try media_play, or browser_key with [\"k\"].", failed: true, tab: tab?.id, url: href)
+            }
+            return ToolOutcome(text: text, tab: tab?.id, url: href)
+
+        case "browser_key":
+            let page = (args["page"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? run.lastPage ?? ""
+            guard !page.isEmpty else { return fail("Open a page first with browser_open") }
+            if let denied = await allowed(["page": page]) { return denied }
+            run.lastPage = page
+            var said: [String] = []
+            if let n = args["focus_video"] as? Int {
+                let found = await control.call("video_result", ["page": page, "index": max(1, n)], in: run.session)
+                if let failed = refusal(found) { return failed }
+                said.append("Focused video \(found["index"] as? Int ?? n): “\(found["title"] as? String ?? "")”")
+            }
+            let keys = Array((args["keys"] as? [String] ?? []).prefix(20))
+            for key in keys {
+                let out = await control.call("press", ["page": page, "key": key], in: run.session)
+                if let failed = refusal(out) { return failed }
+            }
+            if !keys.isEmpty { said.append("Pressed \(keys.joined(separator: ", "))") }
+            guard !said.isEmpty else { return fail("Give keys, focus_video, or both") }
+            let tab = control.tab(for: ["page": page], in: run.session)
+            return ToolOutcome(text: said.joined(separator: ". ") + ". Read the page again to see where it went.", tab: tab?.id, url: tab?.address?.absoluteString)
 
         case "browser_click":
             let element = args["element"] as? String ?? ""

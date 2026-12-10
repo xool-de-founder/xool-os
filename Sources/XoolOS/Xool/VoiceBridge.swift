@@ -168,7 +168,7 @@ final class VoiceBridge: ObservableObject {
     /// What the model is told about its own ears and mouth.
     var abilities: String {
         "You can hear and speak. The user talks to you with the microphone (Live: it stays open and what they say reaches you "
-        + "at the end of each sentence; or the key ⌥⌘J) and you answer aloud with your own voice; spoken text arrives like typed text. "
+        + "at the end of each sentence; or the key ⌥J) and you answer aloud with your own voice; spoken text arrives like typed text. "
         + "Never say that you can't receive speech or answer aloud. "
         + (SidecarEngine.installed
            ? "Your own voice (Whisper and Piper, on this Mac) is set up."
@@ -335,7 +335,7 @@ final class VoiceBridge: ObservableObject {
     @Published private(set) var latched = false
     private var jarvisDownAt = Date.distantPast
 
-    /// The global key ⌥⌘J: held = push to talk, pressed briefly = listening
+    /// The global key (⌥J by default): held = push to talk, pressed briefly = listening
     /// until you press it again.
     func jarvisKey(down: Bool) {
         if down {
@@ -428,7 +428,7 @@ final class VoiceBridge: ObservableObject {
         }
     }
 
-    /// Live with Jarvis (⌥⌘J pressed briefly, the waveform in his office, the menu bar): the microphone stays open,
+    /// Live with Jarvis (⌥J pressed briefly, the waveform in his office, the menu bar): the microphone stays open,
     /// a pause ends your sentence, you talk over him to stop him, and for a while after each answer he needs no
     /// name. Without the better voice it listens once, until you press again.
     func toggleConversation() {
@@ -479,6 +479,7 @@ final class VoiceBridge: ObservableObject {
             self.hearing = false
             engine.listen(.vad, bargeIn: self.bargeIn)
             self.openSession()
+            DecisionModel.warm()
             Self.log("live on (\(AgentStore.shared.thread(thread).flatMap { AgentStore.shared.agent($0.agentID)?.name } ?? "?"))")
         }
     }
@@ -563,7 +564,14 @@ final class VoiceBridge: ObservableObject {
             Self.log("wake word heard")
         case .loading(let what): loading = what == "ears" ? "Getting the ears ready. The first time this downloads about 1.5 GB." : nil
         case .partial(let text):
-            if conversing || handsFree { partial = text; hearing = true }
+            if conversing || handsFree {
+                partial = text; hearing = true
+                // The small model judges the sentence while it is still being spoken: ready at its end.
+                // Only when the rules find no tools in it (else the small model has nothing to add).
+                if conversing, let thread = target, !QuickJudge.judge(text, name: AgentStore.shared.jarvis.name).tools {
+                    DecisionModel.prefetch(text, recent: recentLines(thread))
+                }
+            }
         case .speechStart:
             partial = nil
             hearing = true
@@ -653,8 +661,34 @@ final class VoiceBridge: ObservableObject {
         }
     }
 
-    /// The sentence is for Jarvis: bridge phrase, then the answer, read aloud as it is written.
+    /// The last lines of a thread, for the small models' context.
+    private func recentLines(_ thread: UUID) -> [String] {
+        (AgentStore.shared.thread(thread)?.messages ?? []).filter { !$0.text.isEmpty }.suffix(2)
+            .map { ($0.role == .user ? "Person: " : "Assistant: ") + String($0.text.prefix(200)) }
+    }
+
+    /// The sentence is for Jarvis. In Live, when the instant judgement found no need for tools, the small decision
+    /// model has a say first (asked early on the live text, at most 400 ms more): "spiel das erste Video ab" said
+    /// a way the rules don't know still gets the browser's tools. It can only add tools, never take them away.
     private func accept(_ text: String, _ info: Heard, _ thread: UUID, bridging: Bool = true, attachments: [Attachment] = []) {
+        let small = ["danke", "abschied", "lob"].contains(info.kind)
+        guard conversing, !info.tools, !small, !text.isEmpty else {
+            return acceptNow(text, info, thread, bridging: bridging, attachments: attachments)
+        }
+        let recent = recentLines(thread)
+        Task { @MainActor [weak self] in
+            var info = info
+            if let d = await DecisionModel.live(text, recent: recent), d.needsTools, ["web", "browser", "media", "brain"].contains(d.route) {
+                info.route = d.route == "media" ? "browser" : d.route
+                info.tools = true
+                info.kind = d.route == "web" ? "websuche" : d.route == "brain" ? "brain" : "browser"
+                Self.log("decision model: tools (\(d.route)) for \"\(text.prefix(60))\"")
+            }
+            self?.acceptNow(text, info, thread, bridging: bridging, attachments: attachments)
+        }
+    }
+
+    private func acceptNow(_ text: String, _ info: Heard, _ thread: UUID, bridging: Bool = true, attachments: [Attachment] = []) {
         lastActivity = Date()
         openSession()
         let now = Date()

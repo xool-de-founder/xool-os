@@ -140,6 +140,12 @@ class Server:
         self._last_over_voice = 0.0
         self._over_cls = ""
         self.last_wait = self.pause
+        # Echo cancellation (aec.py): made in load(); the time speaking last ended and the current sentence began
+        # (for the text-level echo filter, dialog.strip_echo).
+        self.aec = None
+        self._spoke_end = 0.0
+        self._turn_began = 0.0
+        self._turn_during_voice = False
 
     # -- events ------------------------------------------------------------------------
     def emit(self, ev: str, **data) -> None:
@@ -166,13 +172,26 @@ class Server:
 
             self.player = Player(self.tts.sample_rate)
         self.vad, vad_name = make_vad()
+        try:
+            from .aec import make_aec
+
+            self.aec = make_aec()
+            if self.aec is not None and not self.fake_mic:
+                # What it learned about this room last time (real microphone only: the tests start from nothing).
+                self._aec_file = APP_HOME / "cache" / "aec-room.npz"
+                if self.aec.load(self._aec_file):
+                    self.log("echo cancellation: the room from last time")
+        except Exception as e:  # pragma: no cover
+            self.log(f"echo cancellation not available: {e}")
+            self.aec = None
         cache = Path(self.cache_dir) if self.cache_dir else APP_HOME / "cache" / "bridges"
         self.fillers = FillerBank(self.tts, cache_dir=cache)
         self.fillers.prepare(background=True)
         threading.Thread(target=self._say_worker, daemon=True).start()
         threading.Thread(target=self._speaking_monitor, daemon=True).start()
         threading.Thread(target=self._announce_warm, daemon=True).start()
-        self.emit("ready", tts=self.tts.name, vad=vad_name, null_audio=self.null_audio, **self._devices())
+        self.emit("ready", tts=self.tts.name, vad=vad_name, null_audio=self.null_audio,
+                  aec=self.aec.name if self.aec is not None else "off", **self._devices())
         threading.Thread(target=self._load_stt, daemon=True).start()
 
     @staticmethod
@@ -246,6 +265,16 @@ class Server:
                     self._echo_cal = []
                 self.emit("speaking", on=now)
                 if not now:
+                    self._spoke_end = time.monotonic()
+                    if self.aec is not None and getattr(self.aec, "erle_db", 0.0):
+                        self.emit("aec", erle_db=round(self.aec.erle_db, 1), engine=self.aec.name,
+                                  converged=bool(self.aec.converged))
+                        if getattr(self, "_aec_file", None) is not None and self.aec.converged:
+                            try:
+                                self._aec_file.parent.mkdir(parents=True, exist_ok=True)
+                                self.aec.save(self._aec_file)
+                            except Exception:
+                                pass
                     self.emit("idle")
             time.sleep(0.02)
 
@@ -328,6 +357,7 @@ class Server:
         self.detector.reset()
         self.vad.reset()
         self.spec = None
+        self._far_idx = None
 
     def ptt(self, down: bool) -> None:
         if down:
@@ -388,6 +418,16 @@ class Server:
                 chunk = self.mic.chunks.get(timeout=0.2)
             except queue.Empty:
                 continue
+            if self.aec is not None and hasattr(self.player, "reference_at"):
+                # Take out what the speakers played (the voice's echo) before anything listens to the chunk.
+                try:
+                    far = self._far_for(chunk)
+                    if float(np.abs(far).max()) > 0 or self.speaking or time.monotonic() - self._spoke_end < 1.0:
+                        chunk = self.aec.process(np.asarray(chunk, np.int16), far)
+                except Exception as e:  # pragma: no cover
+                    self.log(f"echo cancellation failed, off from now on: {e}")
+                    self.aec = None
+            chunk = np.asarray(chunk, np.int16)
             if not self.fake_mic:
                 dead = 0 if chunk.any() else dead + 1
                 if dead == round(2.0 / CHUNK_SEC):
@@ -432,9 +472,15 @@ class Server:
                 recent.clear()
                 t0 = time.monotonic()
                 onset = self._duck_onset
-                audio = list(self._duck_audio)
+                # Your sentence begins before the ducking noticed it (with a loud echo up to a second before):
+                # give the next turn 0.8 s more from before, so its first word ("Stopp") is not cut off.
+                extra = 24
+                audio = list(tail)[-(len(self._duck_audio) + extra):] if len(tail) > len(self._duck_audio) else list(self._duck_audio)
                 self.stop()  # silence at once; the app stops the generation
                 self.speaking = False
+                self._spoke_end = time.monotonic()
+                self._turn_began = onset
+                self._turn_during_voice = True
                 stop_ms = round((time.monotonic() - t0) * 1000, 1)
                 self.emit("barge_in", ms_stop=stop_ms, ms_total=round((time.monotonic() - onset) * 1000), text=said)
                 self.emit("speaking", on=False)
@@ -446,11 +492,33 @@ class Server:
                 self.emit("status", state="hearing")
                 continue
             if self._ducked_at:
+                # The voice ended while you were still talking over it: that is the start of your sentence, not
+                # something to throw away (even if the overlap check, hearing only a piece, took it for echo).
+                # The text echo filter (_drop_own_echo) still drops it if it was our own voice after all.
+                carried = (time.monotonic() - self._last_over_voice < 0.5
+                           and getattr(self, "_over_cls", "") != "interrupt")
+                audio = list(tail)[-(len(self._duck_audio) + 8):] if carried else []
+                onset = self._duck_onset
                 self._unduck(reason="voice ended")
+                recent.clear()
+                tail.clear()
+                if carried and audio:
+                    self.log("over us: the voice ended while you talk, your sentence goes on")
+                    self.detector.start_with(audio)
+                    self._turn_began = onset
+                    self._turn_during_voice = True
+                    self.turn_id += 1
+                    self._partial_last = ""
+                    self.last_wait = self.pause
+                    self.detector.end_silence_chunks = max(1, round(self.pause / CHUNK_SEC))
+                    last_voice = 0.0
+                    self.emit("speech_start")
+                    self.emit("status", state="hearing")
+                    continue
             recent.clear()
             tail.clear()
-            if time.monotonic() - last_voice < 0.4:
-                self.detector.reset()  # the tail of our own voice in the microphone
+            if time.monotonic() - last_voice < (0.4 if self.aec is not None else 0.6):
+                self.detector.reset()  # the tail of our own voice in the microphone (reverb; shorter with echo cancellation)
                 continue
             ev = self.detector.feed(prob, chunk)
             if ev is None:
@@ -459,6 +527,8 @@ class Server:
                 self._adapt_pause()
                 continue
             if ev.kind == "start":
+                self._turn_began = time.monotonic() - self.detector.min_speech_chunks * CHUNK_SEC
+                self._turn_during_voice = False
                 self.turn_id += 1
                 self._partial_last = ""
                 self.last_wait = self.pause
@@ -471,6 +541,27 @@ class Server:
                 spec, self.spec = self.spec, None
                 self.emit("status", state="thinking")
                 threading.Thread(target=self._transcribe, args=(ev.audio, spec), daemon=True).start()
+
+    def _far_for(self, chunk) -> np.ndarray:
+        """What the speakers played while this chunk was recorded (minus a little slack), as one continuous stream:
+        the microphone's samples are continuous, so the reference advances by exactly one chunk per chunk. The
+        timestamps only set the start, and correct it when the two clocks drift more than 5 ms apart."""
+        from .aec import SLACK
+
+        t = float(getattr(chunk, "t", 0.0)) or time.monotonic() - CHUNK_SEC
+        want = self.player.ref_index(t - SLACK)
+        idx = getattr(self, "_far_idx", None)
+        if idx is None:
+            idx, self._far_drift = want, 0.0
+        else:
+            # A single late stamp is jitter, not drift: only an offset that lasts (smoothed over ~1 s) moves it.
+            self._far_drift = 0.97 * self._far_drift + 0.03 * (want - idx)
+            if abs(self._far_drift) > 160:
+                self.log(f"echo cancellation: reference re-aligned by {round(self._far_drift)} samples")
+                idx += int(round(self._far_drift))
+                self._far_drift = 0.0
+        self._far_idx = idx + len(chunk)
+        return self.player.reference_at(idx, len(chunk))
 
     # -- talking over the voice ---------------------------------------------------------------
     def _duck(self, pre: list) -> None:
@@ -501,6 +592,14 @@ class Server:
             text, cls = res
             self._over_cls = cls
             self.log(f"over us: {cls}: {text!r}")
+            if cls == "interrupt" and self.aec is not None and not self.aec.converged:
+                # The canceller hasn't learned the room yet: the echo is still loud and Whisper turns it into
+                # "new" words. Stop only for clearly more of your own (three content words, or a stop word).
+                own = [t for t in dialog.novel_tokens(text, [t for _, t in list(self._spoken)])
+                       if t not in dialog.BACKCHANNEL and t not in dialog._STOP and len(t) >= 3]
+                if len(own) < 3 and not any(t in dialog.STOP_COMMANDS for t in dialog.tokens(text)[:2]):
+                    self.log(f"over us: not trusted yet (echo canceller still learning): {text!r}")
+                    cls = "echo"
             if cls == "interrupt":
                 self._duck_fails = 0
                 return text
@@ -636,6 +735,10 @@ class Server:
             if not text:
                 self.emit("transcript", text="", kind="")
                 return
+            text = self._drop_own_echo(text)
+            if not text:
+                self.emit("transcript", text="", kind="")
+                return
             j = judge(text, self.name)
             self.emit("transcript", text=text, ms_stt=round(ms), wait=round(self.last_wait, 2),
                       ms_after_end=round((time.monotonic() - self.t_end) * 1000) if self.t_end else None,
@@ -643,6 +746,21 @@ class Server:
         except Exception as e:
             self.emit("error", text=f"Listening failed: {e}")
             self.emit("transcript", text="", kind="")
+
+    def _drop_own_echo(self, text: str) -> str:
+        """A sentence that began while the voice spoke, or up to 2 s after: whatever of it is the voice's own
+        words coming back is not yours (dialog.strip_echo). Your answers that take up its words stay."""
+        began, during = self._turn_began, self._turn_during_voice
+        self._turn_during_voice = False
+        if not self._spoke_end or not (during or 0.0 <= began - self._spoke_end < 2.0):
+            return text
+        now = time.monotonic()
+        spoken = [t for ts, t in list(self._spoken) if now - ts < 60]
+        kept, verdict = dialog.strip_echo(text, spoken)
+        if verdict != "own":
+            self.log(f"echo {verdict}: {text!r} -> {kept!r}")
+            self.emit("echo", text=text, kept=kept, verdict=verdict)
+        return kept
 
     # -- wake word -----------------------------------------------------------------------
     def set_wake(self, on: bool) -> None:

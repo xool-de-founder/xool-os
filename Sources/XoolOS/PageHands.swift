@@ -428,6 +428,44 @@ enum PageScripts {
         """#, [selector])
     }
 
+    /// The n-th video on a page of results (YouTube search, a channel, the start page; elsewhere links to video
+    /// pages), in the order the page shows them, without ads and Shorts. It is scrolled into view and focused, so
+    /// Tab goes on from there and Enter opens it. Returns its address, title and point.
+    static func videoResult(index: Int) -> String {
+        call(#"""
+        (function (n) {
+          var tiles = 'ytd-video-renderer, ytd-rich-item-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer, ytd-playlist-video-renderer';
+          var skip = 'ytd-ad-slot-renderer, ytd-promoted-video-renderer, ytd-in-feed-ad-layout-renderer, ytd-reel-shelf-renderer, ytd-rich-shelf-renderer, ytm-shorts-lockup-view-model';
+          var seen = {}, list = [];
+          function add(a) {
+            var h = a.href;
+            if (!h || seen[h] || /\/shorts\//.test(h) || a.closest(skip)) return;
+            var r = a.getBoundingClientRect();
+            if (r.width < 40 || r.height < 20) return;
+            seen[h] = 1; list.push(a);
+          }
+          var sel = ['ytd-video-renderer', 'ytd-rich-item-renderer', 'ytd-grid-video-renderer', 'ytd-compact-video-renderer', 'ytd-playlist-video-renderer']
+            .map(function (t) { return t + ' a#thumbnail[href*="/watch"]'; }).join(', ');
+          document.querySelectorAll(sel).forEach(add);
+          if (!list.length) document.querySelectorAll('a#video-title[href*="/watch"], a[href*="/watch?v="]').forEach(add);
+          if (!list.length) document.querySelectorAll('a[href]').forEach(function (a) {
+            if (/vimeo\.com\/\d+|\/video\/|\/videos\/\d|dailymotion\.com\/video/.test(a.href) && (a.querySelector('img') || (a.innerText || '').trim().length > 8)) add(a);
+          });
+          if (!list.length) return JSON.stringify({ error: 'no_videos', message: 'No videos on this page', hint: 'Search first, or open the video itself and use media_play' });
+          var i = Math.max(1, Math.min(n, list.length));
+          var a = list[i - 1];
+          var tile = a.closest(tiles) || a;
+          var t = tile.querySelector('#video-title, h3, [title]');
+          var title = (t && (t.getAttribute('title') || t.innerText)) || a.getAttribute('title') || a.getAttribute('aria-label') || a.innerText || '';
+          a.scrollIntoView({ block: 'center', inline: 'nearest' });
+          try { a.focus({ preventScroll: true }); } catch (x) { a.focus(); }
+          var r = a.getBoundingClientRect();
+          return JSON.stringify({ href: a.href, title: String(title).trim().replace(/\s+/g, ' ').slice(0, 140), count: list.length,
+            index: i, at: [r.left + r.width / 2, r.top + r.height / 2] });
+        })
+        """#, [index])
+    }
+
     /// The page scrolled by so many CSS pixels, or to its "top" or "bottom".
     static func scroll(dx: Double, dy: Double, to end: String?) -> String {
         call(#"""

@@ -227,7 +227,7 @@ struct VoiceSettingsCard: View {
                 Segmented(options: [("fn", "fn"), ("optionSpace", "⌥ Space")], selection: $voice.key)
             }
             Rule()
-            Line("Talk to Jarvis from any app", "Hold the key and speak; press it briefly to listen until you press it again. Works while Xool OS is in the background") {
+            Line("Live shortcut", "Press it briefly to turn Live on or off, hold it to talk once. Works from any app, also while Xool OS is in the background") {
                 JarvisKeyBox()
             }
             Rule()
@@ -235,7 +235,7 @@ struct VoiceSettingsCard: View {
                 Switch(on: $entry.menuBar)
             }
             Rule()
-            Line("Live", "⌥⌘J pressed briefly, the Live button in a thread or the waveform in Jarvis' office: the microphone stays open, you see what he hears, and the sentence goes to him by itself") {
+            Line("Live", "\(entry.shortcutText) pressed briefly, the Live button in a thread or the waveform in Jarvis' office: the microphone stays open, you see what he hears, and the sentence goes to him by itself") {
                 Pill(voice.conversing ? "End" : "Start", filled: !voice.conversing) { VoiceBridge.shared.toggleConversation() }
             }
             Rule()

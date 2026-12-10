@@ -1,0 +1,81 @@
+2026-12-10T00:11:20 starting the sidecar: /Users/hxh91txg0q/Library/Application Support/Xool/voice/venv/bin/python -m xool_voice --serve --language de --name Jarvis --pause 0.9 --record --fake-mic --echo-gain 0.15
+2026-12-10T00:11:20 live on (Jarvis)
+2026-12-10T00:11:21 sidecar ready: voice de_DE-thorsten-high, speaker Mac mini-Lautsprecher, microphone Shure MV6 G2
+2026-12-10T00:11:21 event ready("de_DE-thorsten-high")
+2026-12-10T00:11:21 event loading("ears")
+2026-12-10T00:11:21 sidecar bridges ["cached": 323, "count": 323, "ev": bridges]
+2026-12-10T00:11:21 decision: brain in 1154 ms via qwen3.5:2b
+2026-12-10T00:11:22 sidecar: Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]
+2026-12-10T00:11:22 sidecar: Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 1449.31it/s]
+2026-12-10T00:11:23 event warm
+2026-12-10T00:11:47 event speechStart
+2026-12-10T00:11:47 event partial("Öffne bitte.")
+2026-12-10T00:11:48 decision: browser in 540 ms via qwen3.5:2b
+2026-12-10T00:11:48 event partial("Öffne bitte YouTube und...")
+2026-12-10T00:11:49 event partial("Öffne bitte YouTube und such nach Instagram.")
+2026-12-10T00:11:49 decision: web in 1083 ms via qwen3.5:2b
+2026-12-10T00:11:49 decision: browser in 545 ms via qwen3.5:2b
+2026-12-10T00:11:49 event partial("Öffne bitte YouTube und such nach Ich bin Fabian.")
+2026-12-10T00:11:50 event transcript("Öffne bitte YouTube und such nach Ich bin Fabian.", XoolOS.Heard(kind: "browser", route: "browser", tools: true, named: false, ms: 219, afterEnd: 1, wait: 0.9))
+2026-12-10T00:11:50 addressee check skipped (Live in his own thread)
+2026-12-10T00:11:50 heard (stt 219 ms, 1 ms after the end, waited 0.9 s): Öffne bitte YouTube und such nach Ich bin Fabian.
+2026-12-10T00:11:50 agent run starts (qwen4:35b-a3b-nvfp4)
+2026-12-10T00:11:50 bridge browser after 46 ms
+2026-12-10T00:11:50 decision: web in 1000 ms via qwen3.5:2b
+2026-12-10T00:11:50 sidecar sound ["ms": 75, "ev": sound, "kind": bridge]
+2026-12-10T00:11:50 event bridge("Ich rufe die Seite auf und lese mit.")
+2026-12-10T00:11:50 event speaking(true)
+2026-12-10T00:11:52 event speaking(false)
+2026-12-10T00:11:52 event idle
+2026-12-10T00:11:58 agent round done: 1 call(s)
+2026-12-10T00:12:00 sidecar sound ["kind": bridge, "ev": sound, "ms": 9102]
+2026-12-10T00:12:00 event bridge("Ich bin noch dran.")
+2026-12-10T00:12:00 event speaking(true)
+2026-12-10T00:12:00 agent round done: 1 call(s)
+2026-12-10T00:12:01 event speaking(false)
+2026-12-10T00:12:01 event idle
+2026-12-10T00:12:06 agent first token
+2026-12-10T00:12:06 say: YouTube ist offen und die Suche nach "Ich bin Fabian" ist erledigt.
+2026-12-10T00:12:06 first sentence after 15894 ms (browser, qwen4:35b-a3b-nvfp4)
+2026-12-10T00:12:06 event speaking(true)
+2026-12-10T00:12:07 sidecar sound ["ms": 16389, "kind": say, "ev": sound]
+2026-12-10T00:12:07 say: Oben steht der Kanal "IchBinFabian | Fabian Bitzer" mit 17.500 Abonnenten, ein KI-Kanal.
+2026-12-10T00:12:07 say: Darunter siehst du seine neuesten Videos, zum Beispiel "So gut ist Qwen 4 auf eurem Rechner wirklich" von vor drei Tagen.
+2026-12-10T00:12:08 agent round done: 0 call(s)
+2026-12-10T00:12:23 event speaking(false)
+2026-12-10T00:12:23 event idle
+2026-12-10T00:12:23 answer finished 32430 ms after the question was heard
+2026-12-10T00:13:01 event speechStart
+2026-12-10T00:13:01 event partial("Spiel das in.")
+2026-12-10T00:13:02 decision: browser in 404 ms via qwen3.5:2b
+2026-12-10T00:13:02 event partial("Spiel das erste Video an.")
+2026-12-10T00:13:03 event transcript("Spiel das erste Video ab.", XoolOS.Heard(kind: "browser", route: "browser", tools: true, named: false, ms: 191, afterEnd: 0, wait: 0.9))
+2026-12-10T00:13:03 addressee check skipped (Live in his own thread)
+2026-12-10T00:13:03 heard (stt 191 ms, 0 ms after the end, waited 0.9 s): Spiel das erste Video ab.
+2026-12-10T00:13:03 agent run starts (qwen4:35b-a3b-nvfp4)
+2026-12-10T00:13:03 bridge browser after 45 ms
+2026-12-10T00:13:03 sidecar sound ["ms": 71, "kind": bridge, "ev": sound]
+2026-12-10T00:13:03 event bridge("Ich öffne einen neuen Tab dafür.")
+2026-12-10T00:13:03 event speaking(true)
+2026-12-10T00:13:03 decision: media in 943 ms via qwen3.5:2b
+2026-12-10T00:13:05 event speaking(false)
+2026-12-10T00:13:05 event idle
+2026-12-10T00:13:06 agent round done: 1 call(s)
+2026-12-10T00:13:06 agent round done: 1 call(s)
+2026-12-10T00:13:08 agent round done: 1 call(s)
+2026-12-10T00:13:11 media_play_result 1: Opened video 1 of 19: “Qwen 3.8 27B läuft jetzt auf jeder Grafikkarte”. It plays (at 2455 s of 2628 s).
+2026-12-10T00:13:11 agent first token
+2026-12-10T00:13:11 say: Ich habe das erste Video geöffnet und abgespielt.
+2026-12-10T00:13:11 first sentence after 8536 ms (browser, qwen4:35b-a3b-nvfp4)
+2026-12-10T00:13:11 event speaking(true)
+2026-12-10T00:13:12 sidecar sound ["ev": sound, "ms": 8851, "kind": say]
+2026-12-10T00:13:12 agent round done: 0 call(s)
+2026-12-10T00:13:19 event speaking(false)
+2026-12-10T00:13:19 event idle
+2026-12-10T00:13:19 answer finished 15996 ms after the question was heard
+2026-12-10T00:14:03 offering (after a quiet): Der Nutzer hat sich in den Videos von "Qwen 4" belesen, womit eine Empfehlung für das Modell zu finden sein könnte, oder er möchte einfach weiter hören.
+2026-12-10T00:14:03 event speaking(true)
+2026-12-10T00:14:04 sidecar sound ["ms": 61191, "kind": say, "ev": sound]
+2026-12-10T00:14:11 event speaking(false)
+2026-12-10T00:14:11 event idle
+2026-12-10T00:14:12 sidecar saved ["seconds": 140.86, "path": /Users/hxh91txg0q/Projekte/Desktop-Apps/macOS/xool-os/docs/voice-e2e/p12-app/out.wav, "ev": saved]

@@ -53,7 +53,7 @@ struct LiveButton: View {
         .xoolFocus(radius: Theme.Radius.row) { voice.toggleLive(in: thread) }
         .accessibilityLabel(on ? "Turn Live off" : "Turn Live on")
         .accessibilityHint("Live keeps the microphone open: you talk, the answer is spoken")
-        .help(on ? "Live is on. Click to turn it off" : "Live: talk, no keys")
+        .help(on ? "Live is on. Click or press \(JarvisEntry.shared.shortcutText) to turn it off" : "Live (\(JarvisEntry.shared.shortcutText)): talk, no keys")
     }
 }
 

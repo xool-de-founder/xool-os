@@ -1,0 +1,1 @@
+hotkey set=true key=⌥J refusal=none statusitem=true frame=(2888.0, 1410.0, 38.0, 30.0)

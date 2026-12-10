@@ -17,10 +17,10 @@ final class Phase11Tests: XCTestCase {
         let parsed = ChipParser.parse("Should I correct both?\n[[Yes, correct both | No, later]]")
         XCTAssertEqual(parsed.body, "Should I correct both?")
         XCTAssertEqual(parsed.chips, ["Yes, correct both", "No, later"])
-        // In the middle of a text it is just text.
+        // In the middle of a text they are buttons too (Phase 12, AnswerHygieneTests).
         let middle = ChipParser.parse("Look: [[A | B]] and more\nthe end")
-        XCTAssertEqual(middle.chips, [])
-        XCTAssertEqual(middle.body, "Look: [[A | B]] and more\nthe end")
+        XCTAssertEqual(middle.chips, ["A", "B"])
+        XCTAssertEqual(middle.body, "Look: and more\nthe end")
     }
 
     func testChipsAreLimitedAndTrimmed() {

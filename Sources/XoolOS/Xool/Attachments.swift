@@ -186,8 +186,10 @@ enum VisionCheck {
 
 // MARK: - quick answers in a question (docs/PLAN.md, Phase 11 D)
 
-/// A question the agent asks with a few clear answers: its last line is `[[Yes, both | No, later]]`. The thread shows
-/// the answers as buttons (dashed outline); a click sends the words as the next message.
+/// A question the agent asks with a few clear answers: `[[Yes, both | No, later]]`, meant for the last line. The
+/// thread shows the answers as buttons (dashed outline); a click sends the words as the next message. A model also
+/// writes them in the middle of a text (Phase 12): wherever they stand they are taken out of the text and never read
+/// aloud, and of several sets the last one counts.
 enum ChipParser {
     struct Parsed: Equatable {
         var body: String
@@ -196,25 +198,46 @@ enum ChipParser {
 
     static let maxChips = 4
     static let maxLength = 60
+    /// A set of answers: `[[` … `]]` on one line, with no brackets inside (a Markdown link is no set).
+    static let pattern = #"\[\[([^\[\]\n]*)\]\]"#
 
-    /// The text without its answer line, and the answers. Nothing is taken from the middle of a text.
+    /// The text without any answer set, and the answers of the last set that has any. A set still being written
+    /// (`[[Ja, bei`) is left out of the body too, so it never flashes up as text.
     static func parse(_ text: String) -> Parsed {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        guard let lastIndex = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return Parsed(body: text, chips: []) }
-        let line = lines[lastIndex].trimmingCharacters(in: .whitespaces)
-        guard line.hasPrefix("[["), line.hasSuffix("]]"), line.count > 4 else { return Parsed(body: text, chips: []) }
-        let inner = line.dropFirst(2).dropLast(2)
-        let chips = inner.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && $0.count <= maxLength }
-        guard chips.count >= 1 else { return Parsed(body: text, chips: []) }
-        let body = lines[..<lastIndex].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return Parsed(body: body, chips: Array(chips.prefix(maxChips)))
+        let regex = try! NSRegularExpression(pattern: pattern)
+        let whole = NSRange(text.startIndex..., in: text)
+        var chips: [String] = []
+        for match in regex.matches(in: text, range: whole) {
+            guard let range = Range(match.range(at: 1), in: text) else { continue }
+            let set = text[range].split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && $0.count <= maxLength }
+            if !set.isEmpty { chips = Array(set.prefix(maxChips)) }
+        }
+        let body = removingSets(from: text, spaces: true)
+        guard body != text else { return Parsed(body: text, chips: chips) }
+        // A set alone on its line leaves an empty line behind.
+        let tidy = body.replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return Parsed(body: tidy, chips: chips)
     }
 
-    /// What may be said aloud while the text is still being written: nothing from a half-written `[[` on.
+    /// What may be said aloud while the text is still being written: every set taken out, and nothing from a
+    /// half-written `[[` on. It only grows at its end as the text grows (the voice goes on from where it stopped,
+    /// by count), so the spaces around a set stay: the voice makes one of them.
     static func speakable(_ text: String) -> String {
-        if let open = text.range(of: "[[", options: .backwards) { return String(text[..<open.lowerBound]) }
-        if text.hasSuffix("[") { return String(text.dropLast()) }
-        return text
+        removingSets(from: text, spaces: false)
+    }
+
+    /// The text with every finished set taken out (`spaces`: with the spaces before it), cut where a set is still
+    /// being written: a `[[` with no `]]` and no line break after it, or a `[` at the very end.
+    private static func removingSets(from text: String, spaces: Bool) -> String {
+        var out = text.replacingOccurrences(of: (spaces ? #"[ \t]*"# : "") + pattern, with: "", options: .regularExpression)
+        if let open = out.range(of: "[[", options: .backwards), !out[open.upperBound...].contains("]]"), !out[open.upperBound...].contains("\n") {
+            out = String(out[..<open.lowerBound])
+        } else if out.hasSuffix("[") {
+            out = String(out.dropLast())
+        }
+        return out
     }
 }

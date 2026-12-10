@@ -39,6 +39,19 @@ enum AgentEvent {
 extension AIProvider {
     /// Providers asked for tools. Gemini and the engine on this Mac answer as chat.
     var takesTools: Bool { self != .thisMac && self != .gemini }
+
+    /// How much a thinking model on this Mac may think in the tool loop. Ollama: "low", so the thinking goes into
+    /// its own `reasoning` field, which is never shown or read aloud. With "none" qwen4 thinks all the same, but
+    /// in the answer ("Der Nutzer wiederholt die Anfrage …", Phase 12 run 4), and low costs no time (measured:
+    /// first tool call 0.6–1.0 s either way, a sentence of thinking). LM Studio puts thinking into the answer
+    /// with `<think>` tags, so it stays off there.
+    var agentReasoning: String? {
+        switch self {
+        case .ollama: "low"
+        case .lmStudio: "none"
+        default: nil
+        }
+    }
 }
 
 extension AIClient {
@@ -124,7 +137,7 @@ extension AIClient {
             }
             if provider == .openRouter { body["provider"] = ["zdr": true] }
             body[provider == .openAI ? "max_completion_tokens" : "max_tokens"] = 4096
-            if provider == .ollama || provider == .lmStudio { body["reasoning_effort"] = "none" }
+            if let effort = provider.agentReasoning { body["reasoning_effort"] = effort }
         case .anthropic:
             url = provider.base.appendingPathComponent("messages")
             var messages: [[String: Any]] = []

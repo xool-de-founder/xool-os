@@ -55,6 +55,8 @@ final class AgentRuntime {
         it opens that video and starts it. browser_key presses keys (Tab, Enter, k, f) when nothing else works. To press a button or follow a link call browser_click with its words (text) or an element id. A tab of yours that already shows a \
         site is reused: don't open the same site again, use the tab you have. Never say you can't play something, click something or go full \
         screen when a tool can: do it, then say in one short sentence what you did. Don't announce an action and stop; the action itself is the answer. \
+        Never write that something is done (opened, playing, full screen) before its tool has returned and said so: \
+        call the tools first, write nothing before them, and report only what their results say. \
         If a tool fails, try the next way (another element, browser_click on the player) before giving up.
 
         How you write: short and plain, in the user's language, no emoji. Formatting is allowed (bold, short lists), and every link only as \
@@ -79,7 +81,7 @@ final class AgentRuntime {
     /// Streams into the thread's last (assistant) message: text as it comes,
     /// and a step for each tool call. Throws what the provider threw.
     func run(threadID: UUID, agent: Agent, choice: ModelChoice, provider: AIProvider, key: String?,
-             history: [AIMessage], invoked: Skill?, expectTools: Bool = false) async throws {
+             history: [AIMessage], invoked: Skill?, expectTools: Bool = false, spoken: Bool = false) async throws {
         let store = AgentStore.shared
         let chat = ChatRuntime.shared
         let skills = SkillStore.shared.skills(for: agent)
@@ -131,6 +133,7 @@ final class AgentRuntime {
             try Task.checkCancellation()
             var said = ""
             var calls: [ToolCall] = []
+            var round = RoundText(spoken: spoken)
             chat.setActivity(threadID, .thinking)
             let stream = AIClient.shared.agentStream(provider, model: choice.model, system: system,
                                                      turns: Self.trimmed(turns), tools: specs, key: key)
@@ -140,7 +143,7 @@ final class AgentRuntime {
                 case .text(let piece):
                     if said.isEmpty { VoiceBridge.log("agent first token") }
                     said += piece
-                    store.mutate(threadID) { $0.messages[$0.messages.count - 1].text += piece }
+                    if let shown = round.take(piece) { store.mutate(threadID) { $0.messages[$0.messages.count - 1].text += shown } }
                 case .call(let call):
                     calls.append(call)
                 }
@@ -153,15 +156,19 @@ final class AgentRuntime {
                 let didNothing = store.thread(threadID)?.messages.last?.steps?.isEmpty ?? true
                 if !nudged, let reason = Self.nudge(said, didNothing: didNothing, expectTools: expectTools) {
                     nudged = true
-                    store.mutate(threadID) { $0.messages[$0.messages.count - 1].text += "\n\n" }
+                    if round.shown { store.mutate(threadID) { $0.messages[$0.messages.count - 1].text += "\n\n" } }
+                    else if !said.isEmpty { VoiceBridge.log("not said (the model hadn't acted yet): \(said.prefix(160))") }
                     turns.append(.assistant(said, []))
                     turns.append(.user(reason))
                     continue
                 }
+                if let rest = round.final() { store.mutate(threadID) { $0.messages[$0.messages.count - 1].text += rest } }
                 return
             }
-            // A model that spoke before its tools: what it said stays, apart.
-            if !said.isEmpty { store.mutate(threadID) { $0.messages[$0.messages.count - 1].text += "\n\n" } }
+            // A model that wrote before its tools: in a written chat what it said stays, apart. Spoken, it was held
+            // back and goes: it may claim what the tools haven't done yet ("läuft jetzt" before media_play_result).
+            if round.shown, !said.isEmpty { store.mutate(threadID) { $0.messages[$0.messages.count - 1].text += "\n\n" } }
+            else if !said.isEmpty { VoiceBridge.log("not said (written before its tools): \(said.prefix(160))") }
             turns.append(.assistant(said, calls))
             for call in calls {
                 if Task.isCancelled { return }
@@ -190,6 +197,34 @@ final class AgentRuntime {
         store.mutate(threadID) {
             $0.messages[$0.messages.count - 1].text += ($0.messages[$0.messages.count - 1].text.isEmpty ? "" : "\n\n")
                 + "I stopped after \(Self.rounds) rounds of tool use. Tell me to go on if you want more."
+        }
+    }
+
+    /// The text of one round of the loop. Written, it is shown as it comes. Spoken, it is held until the round
+    /// is over: the voice reads every sentence at once, and only then is it known whether tool calls follow (they
+    /// come at the end of the stream) or the model is told to act. Text before tools is never read aloud, so it
+    /// can't say "the video is playing" before the tool has started it (Phase 12 run 3). The cost: a spoken answer
+    /// starts once its round is written (a few short sentences, well under a second here).
+    struct RoundText {
+        let spoken: Bool
+        private var held = ""
+
+        init(spoken: Bool) { self.spoken = spoken }
+
+        /// Whether this round's text is in the thread as it comes.
+        var shown: Bool { !spoken }
+
+        /// What to show of a piece now.
+        mutating func take(_ piece: String) -> String? {
+            guard spoken else { return piece }
+            held += piece
+            return nil
+        }
+
+        /// The round ended as the answer (no tools, no nudge): what is still to show.
+        mutating func final() -> String? {
+            defer { held = "" }
+            return spoken && !held.isEmpty ? held : nil
         }
     }
 

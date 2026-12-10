@@ -113,7 +113,7 @@ final class ChatRuntime: ObservableObject {
                     do {
                         try await AgentRuntime.shared.run(threadID: threadID, agent: agent, choice: choice, provider: provider,
                                                           key: key, history: history, invoked: invoked,
-                                                          expectTools: decision.decided && decision.needsTools)
+                                                          expectTools: decision.decided && decision.needsTools, spoken: spoken)
                         self?.finish(threadID, error: nil, provider: provider)
                         return
                     } catch {
